@@ -1,5 +1,6 @@
 """Независимые примеры. Для базовых тестов не нужны доступ в сеть и файлы курса."""
 import json
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -13,6 +14,7 @@ from msb.evaluate import turn_from_case
 from msb.graph import build_graph, NOTICE
 from msb.giga import GigaModel
 from msb.handoff import Journal
+from msb.rag.documents import data_root
 
 
 class SupportTest(unittest.TestCase):
@@ -70,7 +72,7 @@ class SupportTest(unittest.TestCase):
         turn = Turn("Переведите к оператору")
         a, b = [self.graph.invoke({"turn": turn}) for _ in range(2)]
         self.assertEqual(a["ticket"], b["ticket"])
-        with sqlite3.connect(self.store.path) as db:
+        with closing(sqlite3.connect(self.store.path)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM queue").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM journal").fetchone()[0], 1)
 
@@ -200,9 +202,9 @@ class SupportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             bank.read("C-000002", "any")
 
-    @unittest.skipUnless((DATA / "documents").exists(), "Подключите регламенты")
+    @unittest.skipUnless((data_root() / "documents").exists(), "Подключите регламенты")
     def test_document_search(self):
-        docs = LocalSearch().search("Счёт в банке. Какие сроки для Бизнес-Старт?")
+        docs = LocalSearch(data_root() / "documents").search("Счёт в банке. Какие сроки для Бизнес-Старт?")
         self.assertGreaterEqual(len(docs), 2)
         self.assertTrue(all("qa.jsonl" not in p["ref"] for p in docs))
 

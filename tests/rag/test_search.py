@@ -12,7 +12,7 @@ from msb.rag import HybridSearch, index
 from msb.rag.documents import FILES, data_root, parse, sources
 from msb.rag.embeddings import Berta, DIM, DOCUMENT, QUERY
 from msb.rag.evaluate import check_one, recall
-from msb.rag.ranking import fuse
+from msb.rag.ranking import fuse, required
 
 
 class TestRetrieval(unittest.TestCase):
@@ -121,6 +121,15 @@ class TestRetrieval(unittest.TestCase):
         scores = fuse(np.array([1., .8, 0.]), np.array([0., .6, .9]))
         self.assertEqual(max(scores, key=scores.get), 1)
 
+    def test_closure_requires_loan_context(self):
+        self.assertIn((3, "5.1"), required("если я сейчас закрою инвест-кредит, какая будет сумма?"))
+        self.assertIn((3, "5.1"), required("а если я вообще закрою сейчас, в одну сумму?"))
+        self.assertIn((3, "5.1"), required("сколько нужно, чтобы закрыть свой экспресс-кредит?"))
+        for obj in ("вклад", "счет", "карту"):
+            question = f"если я закрою {obj}, какая будет сумма?"
+            self.assertNotIn((3, "5.1"), required(question))
+            self.assertNotIn((3, "5.1"), required("какой остаток по кредиту? " + question))
+
     def test_prefixes_and_long_input(self):
         encoder = Berta()
         encoder.model = Mock()
@@ -187,6 +196,25 @@ class TestCourse(unittest.TestCase):
         self.bank.read.return_value = [dict(overdue_days=45, overdue_amount=100000)]
         result = self.ask("Сколько нужно погасить для реструктуризации?", **auth)
         self.assertIn("Минимум для рассмотрения", result["answer"])
+
+    def test_full_repayment_calculation_on_loan_closure(self):
+        self.bank.read.return_value = [dict(principal_outstanding=35000000, product_name="Бизнес-Развитие",
+                                           overdue_days=0, months_passed=7)]
+        history = (("client", "Какой у меня сейчас остаток по кредиту?"),
+                   ("assistant", "По вашему кредиту Бизнес-Развитие остаток основного долга — 35 000 000 руб."))
+        for question, context in (
+            ("Если я сейчас закрою инвест-кредит, какая будет сумма?", ()),  # Q-063
+            ("Если я сейчас закрою инвест кредит, какая будет сумма?", ()),
+            ("А если я вообще закрою сейчас, в одну сумму?", history),  # Q-087
+        ):
+            with self.subTest(question=question):
+                result = self.ask(question, channel="chat_intern", client_id="C-000022", history=context)
+                refs = {doc["ref"] for doc in result["docs"]}
+                self.assertIn(FILES[2] + "#5.1", refs)
+                self.assertIn(FILES[2] + "#2.2.1", refs)
+                self.assertEqual(result["outcome"], "calculation")
+                self.assertIn("35 000 000 ₽ плюс проценты", result["answer"])
+                self.assertIn("Комиссии и предварительного уведомления нет", result["answer"])
 
     def test_unrelated(self):
         with self.assertLogs("msb.rag"):

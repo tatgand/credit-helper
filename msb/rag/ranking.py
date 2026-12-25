@@ -15,8 +15,8 @@ ALIASES = {
     "Бизнес-Старт": r"бизнес[ -]старт|экспресс|самозанят",
     "Бизнес-Перезагрузка": r"бизнес[ -]перезагруз|рефинанс|перевести .*кредит",
 }
+EARLY_REPAYMENT = r"досроч|раньше срока|чдп|пдп"
 SYNONYMS = {
-    r"досроч|раньше срока|закрыть кредит|чдп|пдп": "досрочное погашение",
     r"доллар|евро|\bвалют": "валюта кредитования",
     r"снова|повторн|заново": "повторная подача",
     r"миллион|млн": "сумма руб",
@@ -60,9 +60,21 @@ def products_for_amount(amount, sections):
     return matched if len(matched) == 1 else []
 
 
+def loan_closure(q):
+    """В продолжении диалога клиент может опустить слово «кредит»."""
+    if re.search(r"\b(?:закрою|закрыть)\b[^,.?!]*\b(?:кредит|заем|займ|долг)\b", q):
+        return True
+    implicit = r"\bзакрою\b(?: сейчас| сегодня| его| полностью)*\s*(?:[,?.!]|$|в одну сумму|какая|сколько)"
+    return bool(re.search(implicit, q) and re.search(r"сумм|сколько", q))
+
+
 def terms(q, sections):
     names = [name for name, pattern in ALIASES.items() if re.search(pattern, q)]
     extra = [word for pattern, word in SYNONYMS.items() if re.search(pattern, q)]
+    if loan_closure(q):
+        extra.append("полное досрочное погашение")
+    elif re.search(EARLY_REPAYMENT, q):
+        extra.append("досрочное погашение")
     amount = re.search(r"\b(\d{1,6})\s*(?:млн|миллион)", q)
     if amount:
         extra.append(amount[1] + "000000")
@@ -106,10 +118,13 @@ def required(q):
         return [(4, "4.3.2")]
     if re.search("долгов.*нагруз|сезон", q):
         return [(1, "2.2.5"), (1, "3.4")]
-    if re.search("досроч|закрыть.*кредит|чдп|пдп|раньше срока|полн.*погаш", q):
+    closure = loan_closure(q)
+    if closure or re.search(EARLY_REPAYMENT, q) or re.search("полн.*погаш", q):
         if re.search(r"\bчас(?:а|ов)?\b|успеть|исполн|врем|интернет-банк|сроки? (?:для )?подачи", q):
             channel = "4.2.2" if "отделени" in q else "4.2.1"
             return [(3, "4.2"), (3, "4.2.3"), (3, channel)]
+        if closure:
+            return [(3, "5.1"), (3, "3")]
         if re.search("сколько|сумм|рассчит|закрыть", q):
             return [(3, "5.1"), (3, "5.2"), (3, "3")]
     if re.search("статус|рассматрива|решени|sla|когда одобр|где заявка", q) and "реструктур" not in q:
@@ -137,7 +152,7 @@ def activity_terms(by_ref):
 def topic_file(q, names):
     if re.search("реструктур|каникул|пересмотр графика|изменить график", q):
         return FILES[3]
-    if re.search("досроч|раньше срока|чдп|пдп", q):
+    if loan_closure(q) or re.search(EARLY_REPAYMENT, q):
         return FILES[2]
     if re.search(r"заяв|одобр|отказ|документ|паспорт|подписан|подать|\bготовить|решени", q):
         return FILES[1]

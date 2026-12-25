@@ -8,18 +8,19 @@
 | Поиск | Свой модуль, реализующий `Search` | Нужный пункт, отдельное условие продукта, общее правило и отказ при отсутствии данных |
 | Данные и расчёты | Свой модуль, реализующий `Bank`, и функции расчёта | Выборка ограничена текущим клиентом, деньги и даты сверены, запись в исходную БД запрещена |
 
-Код модулей лежит в `msb/`. Согласованные интерфейсы находятся в [contracts.py](msb/contracts.py). Временно используются `LocalSearch` и `SQLiteBank` из [adapters.py](msb/adapters.py). Их можно заменить в точке сборки [__main__.py](msb/__main__.py).
+Код модулей лежит в `msb/`. Согласованные интерфейсы находятся в [contracts.py](msb/contracts.py). В [точке сборки](msb/__main__.py) граф получает `HybridSearch` из [msb/rag](msb/rag/) и `SQLiteBank` из [adapters.py](msb/adapters.py). Исходный `LocalSearch` доступен для сравнения.
 
 ## Контракт вызова
 
 ```python
 from pathlib import Path
-from msb.adapters import LocalSearch, SQLiteBank
+from msb.adapters import SQLiteBank
+from msb.rag import HybridSearch
 from msb.contracts import Turn
 from msb.graph import build_graph
 from msb.handoff import Journal
 
-graph = build_graph(LocalSearch(), SQLiteBank(), Journal(Path("runs/local.sqlite")))
+graph = build_graph(HybridSearch(), SQLiteBank(), Journal(Path("runs/local.sqlite")))
 turn = Turn("Соедините со специалистом", channel="chat_site")
 state = graph.invoke({"turn": turn})
 print(state["answer"])
@@ -28,6 +29,8 @@ print(state["answer"])
 Включить модель можно четвёртым аргументом `GigaModel()` из `msb.giga`. В пределах диалога сохраняйте `session_id`, `started` и пары (роль, текст) в `history`. Роли — `client` и `assistant`. Новый вопрос записывайте только в `question`. Для новой реплики нужен новый `request_id`. При повторной доставке одного запроса сохраните старый идентификатор. Не переносите историю при смене пользователя.
 
 ### Поиск
+
+Подготовка описана в [README](README.md#гибридный-поиск). После вызова у экземпляра `HybridSearch` доступны `mode` и `reason` для диагностики. При недоступной BERTA модуль сохраняет контракт и переходит на BM25. Для тестов можно передать корень комплекта через `HybridSearch(root=Path(...))` и подменить кодировщик через `encoder`.
 
 `search(query)` возвращает список словарей `{"ref": "файл#пункт", "text": "фрагмент"}`. Сохраняйте привязку к продукту, заголовок и строки таблиц. Для отсутствующего ответа верните пустой список. Ошибка чтения отличается от пустой выдачи. Не индексируйте тесты, разметку и карту клиентов. Внутренние критерии оценки не должны попадать в клиентский ответ.
 

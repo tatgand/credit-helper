@@ -6,22 +6,31 @@ from uuid import uuid4
 
 from .contracts import ROOT, Turn, now
 from .graph import build_graph
-from .adapters import LocalSearch, SQLiteBank
+from .adapters import LocalSearch
+from .tools import SQLiteBank
 from .handoff import Journal
 from .evaluate import evaluate
+from .evaluation.selection import COMMANDS, add_options, options
 
 
 def main():
     parser = argparse.ArgumentParser(description="Учебный помощник по кредитованию малого бизнеса")
-    parser.add_argument("command", choices=["demo", "chat", "routing", "all"], nargs="?", default="demo")
+    parser.add_argument(
+        "command", choices=["demo", "chat", "routing", "all", "eval"], nargs="?", default="demo"
+    )
     parser.add_argument("--giga", action="store_true", help="Явно включить вызовы GigaChat")
     parser.add_argument("--client", help="Тестовый профиль из синтетической БД для chat")
     parser.add_argument("--run", default=datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
     parser.add_argument("--resume", action="store_true")
+    add_options(parser)
     args = parser.parse_args()
+    try:
+        selection = options(args)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", args.run):
         parser.error("Допустимы только буквы латиницы, цифры, дефис и подчёркивание")
-    if args.resume and args.command not in {"all","routing"}:
+    if args.resume and args.command not in COMMANDS:
         parser.error("--resume применяется только к пакетной проверке")
     model = None
     if args.giga:
@@ -34,8 +43,11 @@ def main():
     folder = ROOT / "runs" / mode / args.command / args.run
     print("Учебный режим. Передача происходит в локальную очередь.", mode, folder.relative_to(ROOT))
     graph = build_graph(LocalSearch(), SQLiteBank(), Journal(folder / "journal.sqlite"), model)
-    if args.command in {"all", "routing"}:
-        evaluate(graph, args.command, folder, args.resume)
+    if args.command in COMMANDS:
+        try:
+            evaluate(graph, args.command, folder, args.resume, selection)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
         return
     if args.command == "demo":
         samples = [Turn("Счёт открыт четыре месяца. Подходит ли он для Бизнес-Старт?"),

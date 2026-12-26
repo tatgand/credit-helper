@@ -18,12 +18,14 @@ class QuoteGuardTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+
         self.bank = Mock(spec=SQLiteBank)
         self.bank.list_loans.return_value = [BASE]
         self.model = Mock(spec=Model)
         self.model.classify.return_value = "calculation"
         search = Mock()
         search.search.return_value = []
+
         journal = Journal(Path(tmp.name) / "journal.sqlite")
         self.graph = build_graph(search, self.bank, journal, self.model)
 
@@ -36,12 +38,15 @@ class QuoteGuardTests(unittest.TestCase):
         for obj in ("счёт", "кредитную карту", "вклад"):
             with self.subTest(obj=obj):
                 text = f"Сколько спишется, если закрою {obj}?"
+
                 state = self.ask(text, "Какой остаток по кредиту?")
+
                 self.assertNotIn("read:loan", state["trace"])
                 self.assertNotIn("₽", state["answer"])
                 self.assertEqual(
                     prepare_repayment(self.bank, "C-100001", text), ([], None)
                 )
+
         self.bank.list_loans.assert_not_called()
         self.bank.read.assert_not_called()
 
@@ -51,18 +56,21 @@ class QuoteGuardTests(unittest.TestCase):
                 state = self.ask(
                     f"Сколько нужно для полного досрочного погашения {name}?"
                 )
+
                 self.assertEqual(state["outcome"], "clarification")
                 self.assertNotIn("₽", state["answer"])
                 self.assertNotIn("ticket", state)
 
     def test_two_products_do_not_silently_select_one(self) -> None:
         result = self.ask("Сколько нужно для погашения Бизнес-Оборот и Бизнес-Старт?")
+
         self.assertEqual(result["outcome"], "clarification")
         self.assertNotIn("₽", result["answer"])
         self.bank.list_loans.assert_not_called()
 
     def test_alias_selects_only_investment_loan(self) -> None:
         self.bank.list_loans.return_value = [BASE, INVESTMENT]
+
         for name in ("инвест-кредит", "инвест кредит", "инвестиционный кредит"):
             with self.subTest(name=name):
                 result = self.ask(f"Если закрою {name}, какая будет сумма?")
@@ -85,6 +93,7 @@ class QuoteGuardTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 result = self.ask(text)
+
                 self.assertEqual(result["outcome"], "clarification")
                 self.assertIn(word, result["answer"])
                 self.assertNotIn("₽", result["answer"])
@@ -127,5 +136,6 @@ class QuoteGuardTests(unittest.TestCase):
         ):
             with self.subTest(value=value):
                 req = parse_repayment(f"ЧДП {value} на 18.05.2026", BASE.as_of)
+
                 self.assertEqual(req.amount, Decimal(200000))
                 self.assertEqual(req.execution_date.isoformat(), "2026-05-18")

@@ -18,15 +18,19 @@ def prepare_repayment(
 ) -> tuple[list[dict], RepaymentResult | None]:
     if unrelated_closure(question):
         return [], None
+
     codes = mentioned_products(question)
     if len(codes) > 1:
         return [], None
+
     loans = bank.list_loans(client_id)
     if codes:
         loans = [loan for loan in loans if loan.product_code in codes]
+
     facts = [loan_facts(loan) for loan in loans]
     if len(loans) != 1:
         return facts, None
+
     loan = loans[0]
     try:
         request = parse_repayment(question, loan.as_of)
@@ -35,4 +39,5 @@ def prepare_repayment(
         quote = RepaymentResult(
             execution_date=loan.as_of, references=(), clarification=str(exc)
         )
+
     return facts, quote

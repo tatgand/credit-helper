@@ -45,13 +45,16 @@ def _repayment_route(t: Turn, q: str, intended: bool) -> tuple[str, str] | None:
         return "clarification", "non_loan"
     if re.search(r"сколько (?:рабочих |календарных )?(?:дней|часов|времени)", q) and "досроч" in q:
         return "info", "procedure"
+
     previous = next((normal(x) for role, x in reversed(t.history) if role == "client"), "")
     if requests_quote(q, previous):
         return ("sales_calc", "intent_with_amount") if intended else ("calculation", "personal")
+
     if intended:
         if re.search(r"погас|досроч|внести", q) and re.search(r"сколько|сумм|рассчит", q):
             return "sales_calc", "intent_with_amount"
         return "sales", "intent"
+
     return None
 
 
@@ -87,9 +90,11 @@ def decide(t: Turn, model: Model | None):
         return "loan", "review_debt"
     if re.search("одобрят|одобрение", q) and any(re.search(SALES, normal(text)) for role, text in t.history if role == "client"):
         return "sales", "pending_intent"
+
     repayment = _repayment_route(t, q, bool(intended))
     if repayment:
         return repayment
+
     if model is not None:
         try:
             choice = model.classify(t)

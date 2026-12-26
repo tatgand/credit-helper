@@ -22,6 +22,7 @@ class SQLiteBank:
     def _session(self, client_id: str) -> Iterator[tuple[Connection, date]]:
         if not isinstance(client_id, str) or not re.fullmatch(r"C-[0-9]{6}", client_id):
             raise ValueError("Некорректный идентификатор клиента")
+
         with database.open_snapshot(self.path) as db:
             yield db, database.snapshot_date(db)
 
@@ -30,6 +31,7 @@ class SQLiteBank:
             row = db.execute(database.PROFILE, (client_id,)).fetchone()
             if row is None:
                 return None
+
             products = db.execute(database.PRODUCT_CODES, (client_id,))
             return database.profile_from_row(
                 row, as_of, tuple(p["product_code"] for p in products)
@@ -47,6 +49,7 @@ class SQLiteBank:
             row = db.execute(
                 database.APPLICATION_BY_ID, (client_id, application_id)
             ).fetchone()
+
             return (
                 database.application_from_row(row, as_of) if row is not None else None
             )
@@ -65,12 +68,15 @@ class SQLiteBank:
         if kind == "profile":
             profile = self.get_client_profile(client_id)
             return [_profile_facts(profile)] if profile else []
+
         if kind == "application":
             return [
                 _application_facts(item) for item in self.list_applications(client_id)
             ]
+
         if kind == "loan":
             return [loan_facts(loan) for loan in self.list_loans(client_id)]
+
         raise ValueError("Неизвестный вид данных")
 
 

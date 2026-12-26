@@ -14,9 +14,11 @@ PROFILE = """
            has_payroll_project, has_active_overdue
     FROM clients WHERE client_id = ?
 """
+
 PRODUCT_CODES = """
     SELECT DISTINCT product_code FROM credit_products WHERE client_id = ? ORDER BY product_code
 """
+
 APPLICATION = """
     SELECT application_id, product_code, application_date, status, decision_date,
            amount_requested, term_requested_months, decision_reason_category
@@ -24,6 +26,7 @@ APPLICATION = """
 """
 APPLICATIONS = APPLICATION + " ORDER BY application_date DESC, application_id DESC"
 APPLICATION_BY_ID = APPLICATION + " AND application_id = ?"
+
 LOAN = """
     SELECT contract_id, product_code, product_name, contract_date, amount_initial,
            principal_outstanding, interest_rate, term_months, months_passed,
@@ -38,10 +41,12 @@ LOAN_BY_ID = LOAN + " AND contract_id = ?"
 @contextmanager
 def open_snapshot(path: Path) -> Iterator[sqlite3.Connection]:
     uri = path.resolve().as_uri() + "?mode=ro"
+
     with closing(sqlite3.connect(uri, uri=True)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA query_only = ON")
         db.execute("BEGIN")
+
         yield db
 
 
@@ -49,8 +54,10 @@ def snapshot_date(db: sqlite3.Connection) -> date:
     row = db.execute(
         "SELECT value FROM generation_metadata WHERE key = 'today'"
     ).fetchone()
+
     if row is None:
         raise ValueError("Нет даты среза")
+
     return _date(row["value"])
 
 
@@ -59,6 +66,7 @@ def _date(value: str) -> date:
         r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value
     ):
         raise ValueError("Некорректная дата в базе")
+
     return date.fromisoformat(value)
 
 

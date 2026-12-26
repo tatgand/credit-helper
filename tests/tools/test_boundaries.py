@@ -54,11 +54,14 @@ class BoundaryTests(unittest.TestCase):
                         BASE, principal_outstanding=balance, interest_rate=rate
                     )
                     last = date.fromordinal(loan.as_of.toordinal() - days + 1)
+
                     quote = calculate_repayment(
                         loan, RepaymentRequest(last_payment_date=last)
                     )
+
                     cents = Fraction(balance * basis_points * days, 36500)
                     rounded = int(cents + Fraction(1, 2))
+
                     self.assertEqual(quote.interest * 100, rounded)
                     self.assertEqual(quote.total * 100, balance * 100 + rounded)
 
@@ -69,14 +72,17 @@ class BoundaryTests(unittest.TestCase):
             ("2500000.50", "25000.01"),
         ):
             request = RepaymentRequest(partial=True, amount=Decimal(amount))
+
             self.assertEqual(
                 calculate_repayment(INVESTMENT, request).commission, Decimal(fee)
             )
 
     def test_no_fixed_interest_for_overdraft(self) -> None:
         overdraft = replace(BASE, product_code="BUSINESS_LIMIT", next_payment_amount=0)
+
         quote = calculate_repayment(
             overdraft, RepaymentRequest(last_payment_date=BASE.as_of)
         )
+
         self.assertIsNone(quote.total)
         self.assertIsNone(quote.interest)

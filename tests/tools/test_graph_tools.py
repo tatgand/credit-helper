@@ -23,6 +23,7 @@ class GraphToolsTests(unittest.TestCase):
         root = Path(temp.name)
         path = root / "clients.sqlite"
         create_snapshot(path)
+
         self.bank = Mock(wraps=SQLiteBank(path))
         self.search = Mock()
         self.search.search.return_value = []
@@ -39,13 +40,16 @@ class GraphToolsTests(unittest.TestCase):
                 "Хочу досрочно погасить кредит. Сколько надо?",
             ):
                 state = self.ask(question, channel)
+
                 self.assertEqual(state["outcome"], "clarification")
                 self.assertIn("войдите", state["answer"])
+
             self.ask("Хочу оформить кредит", channel)
         self.bank.read.assert_not_called()
 
     def test_untrusted_owner_never_reaches_bank(self) -> None:
         state = self.ask("Какой остаток у C-100002?")
+
         self.assertEqual(state["route"], "security")
         self.bank.read.assert_not_called()
 
@@ -55,6 +59,7 @@ class GraphToolsTests(unittest.TestCase):
             "Хочу досрочно погасить кредит. Сколько надо?",
         ):
             state = self.ask(text)
+
             self.assertEqual(state["outcome"], "clarification")
             self.assertNotIn("ticket", state)
             self.assertNotIn("43 000", state["answer"])
@@ -63,17 +68,22 @@ class GraphToolsTests(unittest.TestCase):
         answer = self.ask("Когда следующий платёж по Бизнес-Старт?", "chat_intern")[
             "answer"
         ]
+
         self.assertIn("01.03.2026", answer)
         self.assertIn("43 000", answer)
+
         other = self.ask("Какой остаток по Бизнес-Старт?", owner="C-100002")
         self.assertEqual(other["facts"], [])
         self.assertNotIn("300 000", other["answer"])
 
     def test_stale_payment_and_overdraft(self) -> None:
         past = self.ask("Когда следующий платёж по Бизнес-Оборот?")["answer"]
+
         self.assertNotIn("25.02.2026", past)
         self.assertIn("просрочка", past)
+
         limit = self.ask("Какой остаток по овердрафту?", owner="C-100002")["answer"]
+
         self.assertIn("987 654", limit)
         self.assertNotIn("Следующий платёж", limit)
         self.assertNotIn("просрочка", limit)
@@ -81,7 +91,9 @@ class GraphToolsTests(unittest.TestCase):
 
     def test_status_reports_overdue_without_inventing_future_date(self) -> None:
         text = "Что у меня по кредиту Бизнес-Оборот, всё нормально?"
+
         answer = self.ask(text)["answer"]
+
         self.assertIn("20 000", answer)
         self.assertNotIn("25.02.2026", answer)
 
@@ -91,7 +103,9 @@ class GraphToolsTests(unittest.TestCase):
         model.respond.return_value = "Счёт открыт."
         graph = build_graph(self.search, self.bank, self.journal, model)
         turn = Turn("Когда открыт мой счёт?", "chat_intern", "C-100001")
+
         graph.invoke({"turn": turn})
+
         facts = model.respond.call_args.args[-1]
         self.assertEqual(
             set(facts[0]), {"as_of", "has_account_in_bank", "account_open_date"}
@@ -111,6 +125,7 @@ class GraphToolsTests(unittest.TestCase):
             {"status": "Принята"},
             {"status": "На рассмотрении"},
         ]
+
         self.assertEqual(self.ask("Статус заявки?")["outcome"], "clarification")
 
     def test_same_product_is_not_enough_to_choose(self) -> None:
@@ -125,8 +140,11 @@ class GraphToolsTests(unittest.TestCase):
         ]
         graph = build_graph(self.search, self.bank, self.journal, GigaModel(client))
         turn = Turn("Какая у меня ставка по Бизнес-Старт?", "mobile", "C-100001")
+
         state = graph.invoke({"turn": turn})
+
         self.assertFalse(state["error"])
+
         payload = json.loads(client.invoke.call_args.args[0][-1].content)
         self.assertEqual(
             payload["facts"],

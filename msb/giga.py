@@ -28,6 +28,7 @@ class GigaModel:
         messages = turn.messages()[-9:]
         for message in messages:
             message["text"] = re.sub(r"(?i)\b[cс]-\d{6}\b", "[ID]", message["text"])
+
         payload = {"messages": messages, "channel": turn.channel, **extra}
         text = (PROMPTS / (prompt + ".txt")).read_text(encoding="utf-8")
         answer = self.client.invoke([SystemMessage(content=text),

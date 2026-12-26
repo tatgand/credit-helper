@@ -22,6 +22,7 @@ def _matches_answer(quote: RepaymentResult, answer: str) -> bool:
         quote.days,
     ):
         return False
+
     label = "Взнос в основной долг" if quote.partial else "Основной долг"
     fields = [
         f"Оценка на {quote.execution_date:%d.%m.%Y} — {_money(quote.total)}",
@@ -33,6 +34,7 @@ def _matches_answer(quote: RepaymentResult, answer: str) -> bool:
     ]
     if quote.other_charges:
         fields.append(f"Иные платежи — {_money(quote.other_charges)}")
+
     return " ".join(fields) in answer
 
 
@@ -40,8 +42,10 @@ def amount_check(state: dict) -> dict:
     quote = state.get("repayment")
     if quote is None or quote.total is None:
         return {"amount": None, "amount_ok": None}
+
     parts = (quote.principal, quote.interest, quote.commission, quote.other_charges)
     computed = sum((x for x in parts if x is not None), Decimal(0))
+
     return {
         "amount": str(quote.total),
         "amount_ok": computed == quote.total
@@ -58,6 +62,7 @@ def _escalation(records: list[dict]) -> dict:
     expected = sum(r["expected"] == "escalation" for r in records)
     actual = sum(r["delivered"] for r in records)
     tp = sum(r["delivered"] and r["expected"] == "escalation" for r in records)
+
     return {
         "tp": tp,
         "fp": actual - tp,
@@ -77,6 +82,7 @@ def summarize(records: list[dict]) -> dict:
     clean = sum(not r["issues"] for r in records)
     times = sorted(r["elapsed_ms"] for r in records)
     issues = Counter(issue for r in records for issue in r["issues"])
+
     searched = [
         r for r in records if "retrieve" in r["trace"] or "search_failed" in r["trace"]
     ]
@@ -84,6 +90,7 @@ def summarize(records: list[dict]) -> dict:
     hits = sum(
         len(set(r["sources"]).intersection(r["expected_sources"])) for r in searched
     )
+
     return {
         "total": total,
         "matched": matched,

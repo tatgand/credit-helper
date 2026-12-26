@@ -24,19 +24,23 @@ def _arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace, Selection
     parser.add_argument("--resume", action="store_true")
     add_options(parser)
     args = parser.parse_args()
+
     try:
         selection = options(args)
     except ValueError as exc:
         parser.error(str(exc))
+
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", args.run):
         parser.error("Допустимы только буквы латиницы, цифры, дефис и подчёркивание")
     if args.resume and args.command not in COMMANDS:
         parser.error("--resume применяется только к пакетной проверке")
+
     return parser, args, selection
 
 
 def main() -> None:
     parser, args, selection = _arguments()
+
     model = None
     if args.giga:
         from .giga import GigaModel
@@ -48,6 +52,7 @@ def main() -> None:
     folder = ROOT / "runs" / mode / args.command / args.run
     print("Учебный режим. Передача происходит в локальную очередь.", mode, folder.relative_to(ROOT))
     graph = build_graph(HybridSearch(), SQLiteBank(), Journal(folder / "journal.sqlite"), model)
+
     if args.command in COMMANDS:
         try:
             evaluate(graph, args.command, folder, args.resume, selection)

@@ -214,11 +214,15 @@ class TestCourse(unittest.TestCase):
         self.bank.read.return_value = [dict(status="На рассмотрении", application_date="2026-03-01",
                                            product_code="BUSINESS_OBOROT")]
         self.assertIn("до 5 раб. дней", self.ask("Где моя заявка, какой статус?", **auth)["answer"])
+
         self.bank.list_loans.return_value = [OBOROT]
+
         result = self.ask("Сколько нужно для полного погашения кредита досрочно?", **auth)
+
         self.assertEqual(result["outcome"], "calculation")
         self.assertIn("500 000", result["answer"])
         self.assertIn("507 602,74 ₽", result["answer"])
+
         self.bank.read.return_value = [dict(overdue_days=105)]
         self.assertIn("handoff", self.ask("У меня большая просрочка, что делать?", **auth)["trace"])
         self.bank.read.return_value = [dict(overdue_days=45, overdue_amount=100000)]
@@ -242,6 +246,7 @@ class TestCourse(unittest.TestCase):
             collateral_type="property",
         )
         self.bank.list_loans.return_value = [investment]
+
         history = (("client", "Какой у меня сейчас остаток по кредиту?"),
                    ("assistant", "По вашему кредиту Бизнес-Развитие остаток основного долга — 35 000 000 руб."))
         for question, context in (

@@ -25,6 +25,7 @@ class AccessTests(unittest.TestCase):
         root = Path(temp.name)
         self.path = root / "snapshot.sqlite"
         create_snapshot(self.path)
+
         self.bank = SQLiteBank(self.path)
         self.journal = Journal(root / "journal.sqlite")
         self.search = Mock()
@@ -36,7 +37,9 @@ class AccessTests(unittest.TestCase):
             {"turn": Turn("Хочу оформить кредит", "mobile", "C-100001")}
         )
         self.assertIn("ticket", old)
+
         state = self.graph.invoke({**old, "turn": Turn("Где моя заявка?")})
+
         self.assertNotIn("ticket", state)
         self.assertNotIn("C-100001", repr(state))
 
@@ -47,6 +50,7 @@ class AccessTests(unittest.TestCase):
                 "facts": self.bank.read("C-100002", "loan"),
             }
         )
+
         self.assertFalse(state.get("facts"))
         self.assertNotIn("987654", repr(state))
 
@@ -68,7 +72,9 @@ class AccessTests(unittest.TestCase):
             "C-100001",
             history=(("client", "Мой номер C-100001"),),
         )
+
         graph.invoke({"turn": turn})
+
         self.assertEqual(client.invoke.call_count, 2)
         for call in client.invoke.call_args_list:
             payload = call.args[0][-1].content
@@ -80,16 +86,21 @@ class AccessTests(unittest.TestCase):
                 "private phone",
             ):
                 self.assertNotIn(forbidden, payload)
+
         self.assertEqual(len(json.loads(payload)["facts"]), 2)
 
     def test_guest_calculation_never_loads_contracts(self) -> None:
         bank = Mock(spec=SQLiteBank)
         graph = build_graph(self.search, bank, self.journal)
+
         for channel in ("chat_site", "contact_center", "mobile", "chat_intern"):
             owner = "C-100001" if channel in {"chat_site", "contact_center"} else None
             turn = Turn("Рассчитай полное досрочное погашение", channel, owner)
+
             state = graph.invoke({"turn": turn})
+
             self.assertEqual(state["outcome"], "clarification")
+
         bank.read.assert_not_called()
         bank.list_loans.assert_not_called()
 
@@ -104,25 +115,31 @@ class AccessTests(unittest.TestCase):
                     )
                 else:
                     self.search.search.side_effect = OSError("private path")
+
                 graph = build_graph(self.search, bank, self.journal)
                 turn = Turn(
                     "Хочу досрочно погасить Бизнес-Старт. Сколько надо?",
                     "mobile",
                     "C-100001",
                 )
+
                 state = graph.invoke({"turn": turn})
+
                 self.assertEqual(state["error"], source)
                 self.assertNotIn("private path", repr(state))
                 self.assertEqual(state["ticket"]["destination"], "manager")
                 self.assertEqual(state["trace"].count("handoff"), 1)
                 self.assertNotIn("₽", state["answer"])
+
         with closing(sqlite3.connect(self.journal.path)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM queue").fetchone()[0], 2)
 
     def test_parallel_owners_share_no_data(self) -> None:
         owners = ["C-100001", "C-100002"] * 8
+
         with ThreadPoolExecutor(max_workers=4) as pool:
             rows = pool.map(self.bank.list_loans, owners)
+
             for owner, loans in zip(owners, rows, strict=True):
                 expected = ["K-1", "K-2"] if owner == "C-100001" else ["K-3"]
                 self.assertEqual([loan.contract_id for loan in loans], expected)
@@ -142,6 +159,7 @@ class AccessTests(unittest.TestCase):
             )
             for owner in ("C-100001", "C-100002")
         ]
+
         self.assertIn("ticket", first)
         self.assertEqual(second["error"], "queue")
         self.assertNotIn("ticket", second)

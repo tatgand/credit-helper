@@ -9,6 +9,7 @@ ACTIVE_STATUSES = {
     "Одобрена",
     "Одобрена с условиями",
 }
+
 PRODUCTS = {
     "BUSINESS_OBOROT": "Бизнес-Оборот",
     "BUSINESS_RAZVITIE": "Бизнес-Развитие",
@@ -21,6 +22,7 @@ PRODUCTS = {
 def mentioned_products(question: str) -> set[str]:
     text = re.sub(r"[\s‑–—]+", "-", normal(question))
     codes = {code for code, name in PRODUCTS.items() if name.lower() in text}
+
     aliases = {
         "BUSINESS_LIMIT": ("овердрафт",),
         "BUSINESS_RAZVITIE": (
@@ -31,9 +33,11 @@ def mentioned_products(question: str) -> set[str]:
         "BUSINESS_START": ("экспресс-кредит",),
         "BUSINESS_OBOROT": ("оборотный-кредит", "оборотного-кредита"),
     }
+
     for code, names in aliases.items():
         if any(name in text for name in names):
             codes.add(code)
+
     return codes
 
 
@@ -52,32 +56,40 @@ def asks_status(question: str) -> bool:
 
 def select_records(kind: str, question: str, rows: list[dict]) -> list[dict]:
     codes = mentioned_products(question)
+
     if kind == "loan" and codes:
         names = {PRODUCTS[code] for code in codes}
         return [row for row in rows if row["product_name"] in names]
+
     if kind != "application" or not asks_status(question):
         return rows
+
     if codes:
         rows = [row for row in rows if row["product_code"] in codes]
+
     dates = _application_dates(question)
     if dates:
         rows = [row for row in rows if row["application_date"] in dates]
+
     active = [row for row in rows if row["status"] in ACTIVE_STATUSES]
     return active or rows
 
 
 def _loan_fields(question: str) -> set[str]:
     fields = {"as_of", "product_name"}
+
     if re.search(r"просроч|задолж|долг|все нормально|реструктур", question):
         fields.update(("overdue_days", "overdue_amount"))
     if re.search(r"долг|остат|задолж|остал|овердрафт|закры", question):
         fields.add("principal_outstanding")
     if re.search(r"платеж|график", question):
         fields.update(("next_payment_date", "next_payment_amount"))
+
     if re.search(r"ставк|процент", question):
         fields.add("interest_rate")
     if re.search(r"срок|законч|прошло|рефинанс", question):
         fields.add("months_passed")
+
     return fields
 
 
@@ -86,6 +98,7 @@ def _profile_fields(question: str) -> set[str]:
         return {"as_of", "has_account_in_bank", "account_open_date"}
     if re.search(r"отрасл|сезон", question):
         return {"as_of", "legal_form", "industry"}
+
     return {
         "as_of",
         "legal_form",
@@ -119,4 +132,5 @@ def model_facts(route: str, question: str, rows: list[dict]) -> list[dict]:
         fields = _profile_fields(normal(question))
     else:
         return []
+
     return [_project(row, fields) for row in rows]

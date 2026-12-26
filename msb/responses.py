@@ -47,9 +47,11 @@ def _payment_summary(row: dict) -> str:
     product = row["product_name"]
     principal = money(row["principal_outstanding"])
     parts = [f"По кредиту «{product}» остаток основного долга составляет {principal}."]
+
     if row["overdue_days"] > 0 and row["overdue_amount"] > 0:
         amount = money(row["overdue_amount"])
         parts.append(f'Есть просрочка {row["overdue_days"]} дн. на сумму {amount}.')
+
     if product == PRODUCTS["BUSINESS_LIMIT"]:
         parts.append("Овердрафт погашается при поступлении средств на счёт.")
         parts.append("Срок непрерывной задолженности уточните в интернет-банке.")
@@ -58,12 +60,14 @@ def _payment_summary(row: dict) -> str:
         parts.append(f'Следующий платёж {due} на сумму {money(row["next_payment_amount"])}.')
     else:
         parts.append("Дату и сумму следующего платежа уточните в интернет-банке.")
+
     return " ".join(parts)
 
 
 def _repayment_answer(s: State, quote: RepaymentResult) -> dict:
     if quote.clarification:
         return dict(result(s, quote.clarification, "clarification"), route="clarification")
+
     amount = money(quote.principal)
     purpose = "Взнос в основной долг" if quote.partial else "Основной долг"
     parts = [
@@ -74,16 +78,20 @@ def _repayment_answer(s: State, quote: RepaymentResult) -> dict:
     ]
     if quote.other_charges:
         parts.append(f"Иные платежи — {money(quote.other_charges)}.")
+
     if quote.partial:
         parts.append("Проценты списываются сверх взноса.")
+
     if quote.minimum_wait_days:
         action = "Подайте заявление" if quote.partial else "Уведомите банк заявлением"
         parts.append(f"{action} минимум за {quote.minimum_wait_days} рабочих дней до исполнения.")
     elif not quote.partial:
         parts.append("Предварительное уведомление не требуется.")
+
     parts.extend(quote.assumptions)
     parts.extend(quote.restrictions)
     parts.append("Точную сумму на дату исполнения проверьте в интернет-банке.")
+
     effects = re.search(r"изменит|что будет|как повлияет|пересчет", normal(s["turn"].question))
     outcome = "info" if quote.partial and effects else "calculation"
     return result(s, " ".join(parts), outcome)
@@ -95,11 +103,13 @@ def grounded(s, model):
     rows, docs = s.get("facts", []), s.get("docs", [])
     if s.get("error"):
         return result(s, TEMP)
+
     if route in {"calculation", "sales_calc"} and not rows:
         reply = result(
             s, "Не удалось выбрать договор. Уточните один кредитный продукт.", "clarification"
         )
         return dict(reply, route="clarification")
+
     if route in PRIVATE and not rows:
         return result(s, "Не нашёл подходящей записи в вашем профиле. Уточните продукт или проверьте данные в интернет-банке.")
     if route in {"loan", "calculation", "sales_calc"} and len(rows) > 1:
@@ -121,6 +131,7 @@ def grounded(s, model):
                         term = line.split("|")[3].strip()
                         text += f" Ориентир для решения с момента приёма к рассмотрению — {term}. Точная дата пока неизвестна."
         return result(s, text)
+
     if route == "loan" and re.search(r"ближайш|следующ|остаток|овердрафт|все нормально", q):
         return result(s, _payment_summary(rows[0]))
     if route in {"calculation", "sales_calc"}:
@@ -137,6 +148,7 @@ def grounded(s, model):
             return result(s, "Для уточнения условий реструктуризации обратитесь к специалисту банка.", "clarification")
         if s.get("repayment") is not None:
             return _repayment_answer(s, s["repayment"])
+
         amount = money(row["principal_outstanding"])
         return result(
             s,

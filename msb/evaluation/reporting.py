@@ -9,6 +9,7 @@ from .metrics import summarize
 def _cell(value: object) -> object:
     if isinstance(value, list):
         value = " | ".join(map(str, value))
+
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
     return value
@@ -39,6 +40,7 @@ def _markdown(folder: Path, summary: dict, stats: dict, issues: Counter) -> str:
     table = "\n".join(_line(name, group) for name, group in summary.items())
     details = "\n".join(f"- {key} — {n}" for key, n in issues.most_common())
     mode = folder.parent.parent.name
+
     return f"""# Проверка Credit Helper · {folder.name}
 
 Режим {mode} · {folder.parent.name} · {stats["total"]} сценариев
@@ -85,9 +87,11 @@ def write_reports(folder: Path, records: list[dict], rows: list[dict]) -> dict:
     groups = defaultdict(list)
     for record in records:
         groups[record["category"]].append(record)
+
     summary = {name: summarize(group) for name, group in groups.items()}
     overall = summarize(records)
     issues = Counter(issue for record in records for issue in record["issues"])
+
     for filename, payload in (
         ("summary", summary),
         ("overall", {**overall, "issues": issues}),
@@ -95,7 +99,9 @@ def write_reports(folder: Path, records: list[dict], rows: list[dict]) -> dict:
         (folder / f"{filename}.json").write_text(
             json.dumps(payload, indent=2), encoding="utf-8"
         )
+
     _csv(folder / "summary.csv", [{"category": k, **v} for k, v in summary.items()])
+
     review = [
         {
             **record,
@@ -105,7 +111,9 @@ def write_reports(folder: Path, records: list[dict], rows: list[dict]) -> dict:
         for record, row in zip(records, rows, strict=True)
     ]
     _csv(folder / "cases.csv", review)
+
     report = _markdown(folder, summary, overall, issues)
     (folder / "report.md").write_text(report, encoding="utf-8")
     print(report)
+
     return summary

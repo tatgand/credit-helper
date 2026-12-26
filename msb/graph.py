@@ -44,10 +44,12 @@ def build_graph(search: Search, bank: Bank, journal: Journal, model: Model | Non
             quote = None
             calculating = s["route"] in {"calculation", "sales_calc"}
             restructuring = "реструктур" in turn.question.lower()
+
             if calculating and not restructuring and isinstance(bank, LoanReader):
                 rows, quote = prepare_repayment(bank, turn.client_id, turn.question)
             else:
                 rows = select_records(kind, turn.question, bank.read(turn.client_id, kind))
+
             return {"facts": rows, "repayment": quote, "trace": s["trace"] + ["read:" + kind]}
         except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             return {"error": "database", "facts": [], "trace": s["trace"] + ["read_failed"]}

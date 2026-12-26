@@ -60,11 +60,13 @@ def repayment_notes(
         "5.2" if request.partial else "5.1",
         "5.3",
     ]
+
     if loan.contract_date < EDITION:
         refs.append("8")
         notes.append(
             f"Договор заключён до {EDITION:%d.%m.%Y}. Сверьте его с прежней редакцией правил."
         )
+
     if request.partial:
         if request.shorten_term:
             notes.append("Выбрано сокращение срока.")
@@ -74,11 +76,13 @@ def repayment_notes(
             )
         else:
             notes.append("Уменьшится платёж, срок не меняется.")
+
         if loan.product_code == "BUSINESS_RAZVITIE":
             refs.append("2.2.3")
             notes.append(
                 "При льготном периоде основной долг уменьшается до начала амортизации."
             )
+
         if loan.product_code == "BUSINESS_OBOROT":
             refs.append("2.1.3")
     elif loan.product_code == "BUSINESS_START" and when < six_month_anniversary(
@@ -87,4 +91,5 @@ def repayment_notes(
         notes.append(
             "Своими средствами закрыть можно. Рефинансирование — не ранее чем через 6 месяцев."
         )
+
     return notes, refs

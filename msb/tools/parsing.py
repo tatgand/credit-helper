@@ -7,10 +7,12 @@ from .validation import check_currency, check_date_remainder
 
 DATE_TOKEN = re.compile(r"\b(?:\d{4}-\d\d-\d\d|\d{1,2}\.\d{1,2}\.\d{4})\b")
 RELATIVE = re.compile(r"\b(?:послезавтра|завтра|сегодня|через \d+ (?:день|дня|дней))\b")
+
 MONEY = re.compile(
     r"(?<![\w.,])(?P<number>[+-]?(?:\d{1,3}(?: \d{3})+|\d+)(?:[.,]\d+)?)"
     r"\s*(?P<scale>тыс(?:яч[аиу]?)?|млн|миллион(?:а|ов)?|[кk])?(?!\w)"
 )
+
 PARTIAL = re.compile(r"частич|чдп\b|сократ\w* срок|уменьш\w* (?:платеж|срок)")
 DEPOSIT = re.compile(r"внес[ту]|вношу|взнос")
 FULL = re.compile(r"полност|полн\w* (?:досроч|погаш)|закр(?:ыть|ою|ой)|пдп\b|весь долг")
@@ -19,18 +21,22 @@ FULL = re.compile(r"полност|полн\w* (?:досроч|погаш)|за�
 def requests_quote(question: str, previous: str = "") -> bool:
     if "реструктур" in question:
         return False
+
     subject = re.search(
         r"досроч|погаш|погас|закрыть кредит|закрою|чдп\b|пдп\b", question
     )
     deposit = PARTIAL.search(question) or DEPOSIT.search(question)
     follow_up = deposit and re.search(r"досроч|погаш|погас", previous)
     amount = bool(re.search(r"\d", DATE_TOKEN.sub("", question)))
+
     if follow_up and amount:
         return True
     if not subject:
         return False
+
     if amount and (deposit or re.search(r"\d\s*(?:тыс|млн|миллион|руб|₽)", question)):
         return True
+
     return bool(
         re.search(
             r"рассчит|посчита|сколько|сумм\w* (?:на|для|погаш)|точн\w* сумм", question
@@ -42,8 +48,10 @@ def _parse_day(token: str, as_of: date) -> date:
     if "." in token:
         day, month, year = map(int, token.split("."))
         return date(year, month, day)
+
     if "-" in token:
         return date.fromisoformat(token)
+
     if token.startswith("через"):
         return as_of + timedelta(days=int(token.split()[1]))
     return as_of + timedelta(days={"сегодня": 0, "завтра": 1, "послезавтра": 2}[token])
@@ -52,11 +60,13 @@ def _parse_day(token: str, as_of: date) -> date:
 def _dates(text: str, as_of: date) -> tuple[date, date | None, str]:
     last = None
     execution = None
+
     for match in re.finditer(f"{DATE_TOKEN.pattern}|{RELATIVE.pattern}", text):
         try:
             day = _parse_day(match.group(), as_of)
         except (ValueError, OverflowError) as exc:
             raise ValueError("Уточните дату в формате ДД.ММ.ГГГГ.") from exc
+
         prefix = text[: match.start()]
         if re.search(r"последн\w* платеж(?:а)?(?: был)?(?: от)?\s*[:—-]?\s*$", prefix):
             if last:
@@ -66,6 +76,7 @@ def _dates(text: str, as_of: date) -> tuple[date, date | None, str]:
             raise ValueError("Укажите одну дату досрочного погашения.")
         else:
             execution = day
+
     rest = RELATIVE.sub(" ", DATE_TOKEN.sub(" ", text))
     if re.search(
         r"\bчерез (?!интернет|приложение|отделение|банк|мобильн)|\bвчера\b|"
@@ -75,6 +86,7 @@ def _dates(text: str, as_of: date) -> tuple[date, date | None, str]:
         rest,
     ):
         raise ValueError("Укажите дату погашения в формате ДД.ММ.ГГГГ.")
+
     check_date_remainder(rest)
     return execution or as_of, last, rest
 
@@ -83,20 +95,24 @@ def _amount(text: str) -> Decimal | None:
     matches = list(MONEY.finditer(text))
     if not matches and not re.search(r"\d", text):
         return None
+
     remainder = MONEY.sub("", text)
     if len(matches) != 1 or re.search(
         r"\d|%|доллар|евро|копе|юан|тенге|фунт|[$€£¥]|\b(?:usd|eur|gbp|cny|kzt|коп)\b",
         remainder,
     ):
         raise ValueError("Укажите одну сумму взноса в рублях без других чисел.")
+
     match = matches[0]
     check_currency(text[: match.start()], text[match.end() :])
     number, scale = match.groups()
     if re.search(r"[-−]\s*$", text[: matches[0].start()]):
         raise ValueError("Укажите положительную сумму взноса.")
+
     value = Decimal(number.replace(" ", "").replace(",", "."))
     if len(value.as_tuple().digits) > 16:
         raise ValueError("Проверьте размер взноса в рублях.")
+
     if not scale:
         return value
     return value * (1_000_000 if scale.startswith("м") else 1_000)
@@ -107,6 +123,7 @@ def parse_repayment(question: str, as_of: date) -> RepaymentRequest:
     when, last, rest = _dates(text, as_of)
     rest = re.sub(r"\b[cс]-\d{6}\b", "", rest)
     amount = _amount(rest)
+
     partial = bool(PARTIAL.search(rest)) or amount is not None
     if partial and FULL.search(rest):
         raise ValueError("Уточните, нужно ли погасить долг полностью или частично.")
@@ -114,6 +131,7 @@ def parse_repayment(question: str, as_of: date) -> RepaymentRequest:
         raise ValueError("Уточните, нужно ли погасить долг полностью или частично.")
     if not partial and not re.search(r"досроч|погас|погаш|закр|пдп\b", rest):
         raise ValueError("Уточните, какой расчёт вам нужен.")
+
     return RepaymentRequest(
         partial=partial,
         amount=amount,

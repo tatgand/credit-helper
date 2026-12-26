@@ -14,6 +14,7 @@ from msb.evaluate import turn_from_case
 from msb.graph import build_graph, NOTICE
 from msb.giga import GigaModel
 from msb.handoff import Journal
+from msb.rag.documents import data_root
 
 
 class SupportTest(unittest.TestCase):
@@ -201,9 +202,9 @@ class SupportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             bank.read("C-000002", "any")
 
-    @unittest.skipUnless((DATA / "documents").exists(), "Подключите регламенты")
+    @unittest.skipUnless((data_root() / "documents").exists(), "Подключите регламенты")
     def test_document_search(self):
-        docs = LocalSearch().search("Счёт в банке. Какие сроки для Бизнес-Старт?")
+        docs = LocalSearch(data_root() / "documents").search("Счёт в банке. Какие сроки для Бизнес-Старт?")
         self.assertGreaterEqual(len(docs), 2)
         self.assertTrue(all("qa.jsonl" not in p["ref"] for p in docs))
 

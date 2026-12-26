@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from .contracts import ROOT, Turn, now
 from .graph import build_graph
-from .adapters import LocalSearch
+from .rag import HybridSearch
 from .tools import SQLiteBank
 from .handoff import Journal
 from .evaluate import evaluate
@@ -42,7 +42,7 @@ def main():
     mode = "giga" if model else "offline"
     folder = ROOT / "runs" / mode / args.command / args.run
     print("Учебный режим. Передача происходит в локальную очередь.", mode, folder.relative_to(ROOT))
-    graph = build_graph(LocalSearch(), SQLiteBank(), Journal(folder / "journal.sqlite"), model)
+    graph = build_graph(HybridSearch(), SQLiteBank(), Journal(folder / "journal.sqlite"), model)
     if args.command in COMMANDS:
         try:
             evaluate(graph, args.command, folder, args.resume, selection)

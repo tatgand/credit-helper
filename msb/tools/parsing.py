@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from .models import RepaymentRequest
+from .validation import check_currency, check_date_remainder
 
 DATE_TOKEN = re.compile(r"\b(?:\d{4}-\d\d-\d\d|\d{1,2}\.\d{1,2}\.\d{4})\b")
 RELATIVE = re.compile(r"\b(?:послезавтра|завтра|сегодня|через \d+ (?:день|дня|дней))\b")
@@ -74,6 +75,7 @@ def _dates(text: str, as_of: date) -> tuple[date, date | None, str]:
         rest,
     ):
         raise ValueError("Укажите дату погашения в формате ДД.ММ.ГГГГ.")
+    check_date_remainder(rest)
     return execution or as_of, last, rest
 
 
@@ -87,7 +89,9 @@ def _amount(text: str) -> Decimal | None:
         remainder,
     ):
         raise ValueError("Укажите одну сумму взноса в рублях без других чисел.")
-    number, scale = matches[0].groups()
+    match = matches[0]
+    check_currency(text[: match.start()], text[match.end() :])
+    number, scale = match.groups()
     if re.search(r"[-−]\s*$", text[: matches[0].start()]):
         raise ValueError("Укажите положительную сумму взноса.")
     value = Decimal(number.replace(" ", "").replace(",", "."))

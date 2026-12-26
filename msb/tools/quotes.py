@@ -5,6 +5,7 @@ from .models import Loan, RepaymentResult
 from .parsing import parse_repayment
 from .repayment import calculate_repayment
 from .selection import mentioned_products
+from .validation import unrelated_closure
 
 
 @runtime_checkable
@@ -15,7 +16,11 @@ class LoanReader(Protocol):
 def prepare_repayment(
     bank: LoanReader, client_id: str, question: str
 ) -> tuple[list[dict], RepaymentResult | None]:
+    if unrelated_closure(question):
+        return [], None
     codes = mentioned_products(question)
+    if len(codes) > 1:
+        return [], None
     loans = bank.list_loans(client_id)
     if codes:
         loans = [loan for loan in loans if loan.product_code in codes]

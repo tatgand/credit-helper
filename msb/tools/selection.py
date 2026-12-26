@@ -21,8 +21,19 @@ PRODUCTS = {
 def mentioned_products(question: str) -> set[str]:
     text = re.sub(r"[\s‑–—]+", "-", normal(question))
     codes = {code for code, name in PRODUCTS.items() if name.lower() in text}
-    if "овердрафт" in text:
-        codes.add("BUSINESS_LIMIT")
+    aliases = {
+        "BUSINESS_LIMIT": ("овердрафт",),
+        "BUSINESS_RAZVITIE": (
+            "инвест-кредит",
+            "инвестиционный-кредит",
+            "инвестиционного-кредита",
+        ),
+        "BUSINESS_START": ("экспресс-кредит",),
+        "BUSINESS_OBOROT": ("оборотный-кредит", "оборотного-кредита"),
+    }
+    for code, names in aliases.items():
+        if any(name in text for name in names):
+            codes.add(code)
     return codes
 
 

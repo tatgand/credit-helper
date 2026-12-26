@@ -95,8 +95,10 @@ def grounded(s, model):
     rows, docs = s.get("facts", []), s.get("docs", [])
     if s.get("error"):
         return result(s, TEMP)
-    if route == "sales_calc" and not rows:
-        reply = result(s, "Не нашёл договор. Уточните кредитный продукт.", "clarification")
+    if route in {"calculation", "sales_calc"} and not rows:
+        reply = result(
+            s, "Не удалось выбрать договор. Уточните один кредитный продукт.", "clarification"
+        )
         return dict(reply, route="clarification")
     if route in PRIVATE and not rows:
         return result(s, "Не нашёл подходящей записи в вашем профиле. Уточните продукт или проверьте данные в интернет-банке.")
@@ -136,8 +138,12 @@ def grounded(s, model):
         if s.get("repayment") is not None:
             return _repayment_answer(s, s["repayment"])
         amount = money(row["principal_outstanding"])
-        return result(s, f"Основной долг — {amount}. Для расчёта нужны условия договора "
-                         "и начисленные проценты. Проверьте сумму в интернет-банке.", "clarification")
+        return result(
+            s,
+            f"Основной долг — {amount}. Для расчёта нужны условия договора "
+            "и начисленные проценты. Проверьте сумму в интернет-банке.",
+            "clarification",
+        )
     if not docs and not rows:
         return result(s, "В доступных документах нет подтверждения. Уточните условия у менеджера.")
     if model is not None:

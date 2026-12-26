@@ -166,8 +166,17 @@ class EvaluationTests(unittest.TestCase):
             interest=Decimal(2),
             commission=Decimal(3),
             total=Decimal(105),
+            days=30,
         )
-        state = {"repayment": quote, "answer": "Оценка на 01.01.2026 — 105 ₽."}
+        answer = (
+            "Оценка на 01.01.2026 — 105 ₽. Основной долг — 100 ₽. "
+            "Проценты за 30 дн. — 2 ₽. Комиссия — 3 ₽."
+        )
+        state = {"repayment": quote, "answer": answer}
+        for part in ("01.01.2026", "100 ₽", "30 дн.", "2 ₽", "3 ₽"):
+            with self.subTest(part=part):
+                changed = {**state, "answer": answer.replace(part, "0")}
+                self.assertFalse(amount_check(changed)["amount_ok"])
         self.assertTrue(amount_check(state)["amount_ok"])
         self.assertFalse(amount_check({**state, "answer": "105"})["amount_ok"])
         state["repayment"] = replace(quote, interest=Decimal(7))

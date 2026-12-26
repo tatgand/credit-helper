@@ -10,10 +10,10 @@ from .rag import HybridSearch
 from .tools import SQLiteBank
 from .handoff import Journal
 from .evaluate import evaluate
-from .evaluation.selection import COMMANDS, add_options, options
+from .evaluation.selection import COMMANDS, Selection, add_options, options
 
 
-def main():
+def _arguments() -> tuple[argparse.ArgumentParser, argparse.Namespace, Selection]:
     parser = argparse.ArgumentParser(description="Учебный помощник по кредитованию малого бизнеса")
     parser.add_argument(
         "command", choices=["demo", "chat", "routing", "all", "eval"], nargs="?", default="demo"
@@ -32,6 +32,11 @@ def main():
         parser.error("Допустимы только буквы латиницы, цифры, дефис и подчёркивание")
     if args.resume and args.command not in COMMANDS:
         parser.error("--resume применяется только к пакетной проверке")
+    return parser, args, selection
+
+
+def main() -> None:
+    parser, args, selection = _arguments()
     model = None
     if args.giga:
         from .giga import GigaModel

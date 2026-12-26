@@ -57,7 +57,7 @@ def _markdown(folder: Path, summary: dict, stats: dict, issues: Counter) -> str:
 ## Проверки данных
 
 - Чтений без авторизации по журналу шагов — {stats["anonymous_reads"]}.
-- Итог совпал с суммой компонентов и текстом ответа в {stats["amounts_ok"]}
+- Арифметика, дата и суммы в ответе согласованы с расчётом в {stats["amounts_ok"]}
   из {stats["amounts_checked"]} выданных оценок.
 - Точных совпадений пунктов при поиске — {stats["source_hits"]}
   из {stats["source_expected"]} ожидаемых ({_percent(stats["source_recall"])}).

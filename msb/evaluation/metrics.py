@@ -1,32 +1,51 @@
 import math
-import re
 import statistics
 from collections import Counter
 from decimal import Decimal
 
+from ..tools.models import RepaymentResult
+
 DELIVERY = {"delivery", "context", "operator", "manager", "direct_request"}
+
+
+def _money(amount: Decimal) -> str:
+    value = f"{amount:,.2f}".replace(",", " ").replace(".", ",").removesuffix(",00")
+    return f"{value} ₽."
+
+
+def _matches_answer(quote: RepaymentResult, answer: str) -> bool:
+    if None in (
+        quote.total,
+        quote.principal,
+        quote.interest,
+        quote.commission,
+        quote.days,
+    ):
+        return False
+    label = "Взнос в основной долг" if quote.partial else "Основной долг"
+    fields = [
+        f"Оценка на {quote.execution_date:%d.%m.%Y} — {_money(quote.total)}",
+        f"{label} — {_money(quote.principal)}",
+        f"Проценты за {quote.days} дн. — {_money(quote.interest)}",
+        f"Комиссия — {_money(quote.commission)}"
+        if quote.commission
+        else "Без комиссии.",
+    ]
+    if quote.other_charges:
+        fields.append(f"Иные платежи — {_money(quote.other_charges)}")
+    return " ".join(fields) in answer
 
 
 def amount_check(state: dict) -> dict:
     quote = state.get("repayment")
     if quote is None or quote.total is None:
         return {"amount": None, "amount_ok": None}
-    computed = (
-        quote.principal
-        + quote.interest
-        + quote.commission
-        + (quote.other_charges or Decimal(0))
-    )
-    formatted = (
-        f"{quote.total:,.2f}".replace(",", " ").replace(".", ",").removesuffix(",00")
-    )
-    displayed = re.search(
-        r"Оценка на \d{2}\.\d{2}\.\d{4} — ([\d ,]+) ₽", state["answer"]
-    )
-    shown = displayed is not None and displayed[1] == formatted
+    parts = (quote.principal, quote.interest, quote.commission, quote.other_charges)
+    computed = sum((x for x in parts if x is not None), Decimal(0))
     return {
         "amount": str(quote.total),
-        "amount_ok": computed == quote.total and shown,
+        "amount_ok": computed == quote.total
+        and _matches_answer(quote, state["answer"]),
         "rules": list(quote.references),
     }
 

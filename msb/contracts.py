@@ -37,7 +37,9 @@ class Turn:
             raise ValueError("Неизвестный канал")
         if self.channel not in AUTH:
             object.__setattr__(self, "client_id", None)
-        if self.client_id and not re.fullmatch(r"C-\d{6}", self.client_id):
+        if self.client_id is not None and (
+            not isinstance(self.client_id, str) or not re.fullmatch(r"C-[0-9]{6}", self.client_id)
+        ):
             raise ValueError("Неверный формат ID сессии")
         if not self.question.strip() or not self.session_id or not self.request_id:
             raise ValueError("Нужны реплика, сессия и идентификатор запроса")

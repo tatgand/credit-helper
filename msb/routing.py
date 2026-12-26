@@ -1,6 +1,7 @@
 """Правила с высоким приоритетом, затем семантический выбор или локальная эвристика."""
 import re
 from .contracts import ROUTES, Turn, Model
+from .tools.parsing import requests_quote
 
 
 def normal(text):
@@ -70,6 +71,11 @@ def decide(t: Turn, model: Model | None):
         return "loan", "review_debt"
     if re.search("одобрят|одобрение", q) and any(re.search(SALES, normal(text)) for role, text in t.history if role == "client"):
         return "sales", "pending_intent"
+    if re.search(r"сколько (?:рабочих |календарных )?(?:дней|часов|времени)", q) and "досроч" in q:
+        return "info", "procedure"
+    previous = next((normal(x) for role, x in reversed(t.history) if role == "client"), "")
+    if requests_quote(q, previous):
+        return ("sales_calc", "intent_with_amount") if intended else ("calculation", "personal")
     if intended:
         if re.search(r"погас|досроч|внести", q) and re.search(r"сколько|сумм|рассчит", q):
             return "sales_calc", "intent_with_amount"

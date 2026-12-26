@@ -1,6 +1,7 @@
 """Внешний вызов только при явном выборе режима GigaChat."""
 import json
 import os
+import re
 from pathlib import Path
 from dotenv import load_dotenv
 from langchain_core.messages import SystemMessage, HumanMessage
@@ -24,7 +25,10 @@ class GigaModel:
         self.client = client
 
     def _invoke(self, prompt, turn, **extra):
-        payload = {"messages": turn.messages()[-9:], "channel": turn.channel, **extra}
+        messages = turn.messages()[-9:]
+        for message in messages:
+            message["text"] = re.sub(r"(?i)\b[cс]-\d{6}\b", "[ID]", message["text"])
+        payload = {"messages": messages, "channel": turn.channel, **extra}
         text = (PROMPTS / (prompt + ".txt")).read_text(encoding="utf-8")
         answer = self.client.invoke([SystemMessage(content=text),
                                      HumanMessage(content=json.dumps(payload, ensure_ascii=False))])

@@ -1,5 +1,6 @@
 """Независимые примеры. Для базовых тестов не нужны доступ в сеть и файлы курса."""
 import json
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -70,7 +71,7 @@ class SupportTest(unittest.TestCase):
         turn = Turn("Переведите к оператору")
         a, b = [self.graph.invoke({"turn": turn}) for _ in range(2)]
         self.assertEqual(a["ticket"], b["ticket"])
-        with sqlite3.connect(self.store.path) as db:
+        with closing(sqlite3.connect(self.store.path)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM queue").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM journal").fetchone()[0], 1)
 

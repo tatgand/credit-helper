@@ -1,3 +1,6 @@
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,6 +16,29 @@ from msb.rag.documents import FILES, data_root, parse, sources
 from msb.rag.embeddings import Berta, DIM, DOCUMENT, QUERY
 from msb.rag.evaluate import check_one, recall
 from msb.rag.ranking import fuse, required
+from msb.tools import SQLiteBank
+from msb.tools.models import Loan
+
+OBOROT = Loan(
+    as_of=date(2026, 5, 14),
+    contract_id="K-2",
+    product_code="BUSINESS_OBOROT",
+    product_name="Бизнес-Оборот",
+    contract_date=date(2025, 5, 14),
+    amount_initial=1_000_000,
+    principal_outstanding=500_000,
+    interest_rate=Decimal("18.5"),
+    term_months=24,
+    months_passed=12,
+    next_payment_date=date(2026, 5, 20),
+    next_payment_amount=50_000,
+    payment_schedule_type="annuity",
+    overdue_days=0,
+    overdue_amount=0,
+    collateral_type="none",
+    is_restructured=False,
+    restructuring_count=0,
+)
 
 
 class TestRetrieval(unittest.TestCase):
@@ -155,7 +181,7 @@ class TestCourse(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         folder = Path(tmp.name)
-        self.bank = Mock()
+        self.bank = Mock(spec=SQLiteBank)
         self.search = HybridSearch(folder=folder)
         self.graph = build_graph(self.search, self.bank, Journal(folder / "run.sqlite"))
 
@@ -186,11 +212,17 @@ class TestCourse(unittest.TestCase):
     def test_transactional_routes(self):
         auth = dict(channel="mobile", client_id="C-000123")
         self.bank.read.return_value = [dict(status="На рассмотрении", application_date="2026-03-01",
-                                           product_code="BIZ_OBOROT")]
+                                           product_code="BUSINESS_OBOROT")]
         self.assertIn("до 5 раб. дней", self.ask("Где моя заявка, какой статус?", **auth)["answer"])
-        self.bank.read.return_value = [dict(principal_outstanding=500000, product_name="Бизнес-Оборот",
-                                           overdue_days=0, months_passed=12)]
-        self.assertIn("500 000", self.ask("Сколько нужно для полного погашения кредита досрочно?", **auth)["answer"])
+
+        self.bank.list_loans.return_value = [OBOROT]
+
+        result = self.ask("Сколько нужно для полного погашения кредита досрочно?", **auth)
+
+        self.assertEqual(result["outcome"], "calculation")
+        self.assertIn("500 000", result["answer"])
+        self.assertIn("507 602,74 ₽", result["answer"])
+
         self.bank.read.return_value = [dict(overdue_days=105)]
         self.assertIn("handoff", self.ask("У меня большая просрочка, что делать?", **auth)["trace"])
         self.bank.read.return_value = [dict(overdue_days=45, overdue_amount=100000)]
@@ -198,8 +230,23 @@ class TestCourse(unittest.TestCase):
         self.assertIn("Минимум для рассмотрения", result["answer"])
 
     def test_full_repayment_calculation_on_loan_closure(self):
-        self.bank.read.return_value = [dict(principal_outstanding=35000000, product_name="Бизнес-Развитие",
-                                           overdue_days=0, months_passed=7)]
+        investment = replace(
+            OBOROT,
+            contract_id="K-1",
+            product_code="BUSINESS_RAZVITIE",
+            product_name="Бизнес-Развитие",
+            contract_date=date(2025, 10, 14),
+            amount_initial=40_000_000,
+            principal_outstanding=35_000_000,
+            interest_rate=Decimal(19),
+            term_months=60,
+            months_passed=7,
+            next_payment_amount=1_200_000,
+            payment_schedule_type="differentiated",
+            collateral_type="property",
+        )
+        self.bank.list_loans.return_value = [investment]
+
         history = (("client", "Какой у меня сейчас остаток по кредиту?"),
                    ("assistant", "По вашему кредиту Бизнес-Развитие остаток основного долга — 35 000 000 руб."))
         for question, context in (
@@ -213,8 +260,11 @@ class TestCourse(unittest.TestCase):
                 self.assertIn(FILES[2] + "#5.1", refs)
                 self.assertIn(FILES[2] + "#2.2.1", refs)
                 self.assertEqual(result["outcome"], "calculation")
-                self.assertIn("35 000 000 ₽ плюс проценты", result["answer"])
-                self.assertIn("Комиссии и предварительного уведомления нет", result["answer"])
+                self.assertIn("35 000 000 ₽", result["answer"])
+                self.assertIn("546 575,34 ₽", result["answer"])
+                self.assertIn("35 546 575,34 ₽", result["answer"])
+                self.assertIn("Без комиссии", result["answer"])
+                self.assertIn("Предварительное уведомление не требуется", result["answer"])
 
     def test_unrelated(self):
         with self.assertLogs("msb.rag"):

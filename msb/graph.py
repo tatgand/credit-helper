@@ -1,16 +1,29 @@
 """Один вызов графа обслуживает одну реплику. Историю хранит вызывающий слой."""
 import sqlite3
+from typing import TypedDict
 from langgraph.graph import START, END, StateGraph
-from .contracts import State, Search, Bank, Model, TRANSFERS, PRIVATE
+from .contracts import Turn, State, Search, Bank, Model, TRANSFERS, PRIVATE
 from .routing import decide
+from .tools.selection import select_records
+from .tools.models import RepaymentResult
+from .tools.parsing import repayment_question
+from .tools.quotes import LoanReader, prepare_repayment
 from .responses import direct, grounded
 from .handoff import transfer, Journal
 
 NOTICE = "Диалог записывается для контроля качества."
 
 
+class _GraphInput(TypedDict):
+    turn: Turn
+
+
+class _GraphState(State, total=False):
+    repayment: RepaymentResult | None
+
+
 def build_graph(search: Search, bank: Bank, journal: Journal, model: Model | None = None):
-    graph = StateGraph(State)
+    graph = StateGraph(_GraphState, input_schema=_GraphInput)
 
     def classify(s):
         route, reason = decide(s["turn"], model)
@@ -23,16 +36,23 @@ def build_graph(search: Search, bank: Bank, journal: Journal, model: Model | Non
             return "handoff"
         if route in PRIVATE | {"sales_calc"} and s["turn"].client_id:
             return "lookup"
-        if route == "sales_calc":
-            return "handoff"
         return "retrieve" if route == "info" else "direct"
 
     def lookup(s):
         kind = {"calculation": "loan", "sales_calc": "loan"}.get(s["route"], s["route"])
         try:
-            rows = bank.read(s["turn"].client_id, kind)
-            return {"facts": rows, "trace": s["trace"] + ["read:" + kind]}
-        except Exception:
+            turn = s["turn"]
+            quote = None
+            calculating = s["route"] in {"calculation", "sales_calc"}
+            restructuring = "реструктур" in turn.question.lower()
+
+            if calculating and not restructuring and isinstance(bank, LoanReader):
+                rows, quote = prepare_repayment(bank, turn.client_id, repayment_question(turn))
+            else:
+                rows = select_records(kind, turn.question, bank.read(turn.client_id, kind))
+
+            return {"facts": rows, "repayment": quote, "trace": s["trace"] + ["read:" + kind]}
+        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             return {"error": "database", "facts": [], "trace": s["trace"] + ["read_failed"]}
 
     def retrieve(s):

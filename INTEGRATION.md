@@ -8,13 +8,13 @@
 | Поиск | Свой модуль, реализующий `Search` | Нужный пункт, отдельное условие продукта, общее правило и отказ при отсутствии данных |
 | Данные и расчёты | Свой модуль, реализующий `Bank`, и функции расчёта | Выборка ограничена текущим клиентом, деньги и даты сверены, запись в исходную БД запрещена |
 
-Код модулей лежит в `msb/`. Согласованные интерфейсы находятся в [contracts.py](msb/contracts.py). В [точке сборки](msb/__main__.py) граф получает `HybridSearch` из [msb/rag](msb/rag/) и `SQLiteBank` из [adapters.py](msb/adapters.py). Исходный `LocalSearch` доступен для сравнения.
+Код модулей лежит в `msb/`. Согласованные интерфейсы находятся в [contracts.py](msb/contracts.py). В [точке сборки](msb/__main__.py) граф получает `HybridSearch` из [msb/rag](msb/rag/) и `SQLiteBank` из [msb/tools](msb/tools). Исходный `LocalSearch` из [adapters.py](msb/adapters.py) доступен для сравнения.
 
 ## Контракт вызова
 
 ```python
 from pathlib import Path
-from msb.adapters import SQLiteBank
+from msb.tools import SQLiteBank
 from msb.rag import HybridSearch
 from msb.contracts import Turn
 from msb.graph import build_graph
@@ -36,7 +36,7 @@ print(state["answer"])
 
 ### Данные
 
-`read(client_id, kind)` возвращает список разрешённых полей из базы. Значения `kind` — `application`, `loan`, `profile`. Точный список ключей есть в `SQLiteBank.QUERIES`. Сохраните поле `as_of` из метаданных снимка. Не передавайте SQL из текста запроса или ответа модели. Текущие формулы в `responses.py` покрывают отдельные учебные случаи. Перед общей защитой вынесите расчёт в отдельную функцию, проверьте частичное погашение, проценты на дату, комиссии и ограничения для каждого продукта. При отсутствии точной даты не выдавайте оценку за точную сумму.
+`read(client_id, kind)` возвращает список разрешённых полей из базы. Значения `kind` — `application`, `loan`, `profile`. Разрешённые поля описаны в [TOOLS.md](TOOLS.md) и формируются в [bank.py](msb/tools/bank.py). Сохраните поле `as_of` из метаданных снимка. Не передавайте SQL из текста запроса или ответа модели. Для расчёта по РП-ДП-003 адаптер дополнительно предоставляет `list_loans(client_id) -> list[Loan]`. Подробности и допущения приведены в [TOOLS.md](TOOLS.md). Результат доступен внутри графа в поле `repayment`. При отсутствии точной даты не выдавайте оценку за точную сумму.
 
 ### Оператор
 

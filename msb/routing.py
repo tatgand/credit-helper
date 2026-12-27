@@ -1,6 +1,8 @@
 """Правила с высоким приоритетом, затем семантический выбор или локальная эвристика."""
 import re
 from .contracts import ROUTES, Turn, Model
+from .tools.parsing import repayment_question, requests_quote
+from .tools.validation import unrelated_closure
 
 
 def normal(text):
@@ -38,8 +40,34 @@ def markers(text):
     return [label for label, expr in ALERTS.items() if re.search(expr, normal(text))]
 
 
+def _repayment_procedure(q: str) -> bool:
+    if not any(word in q for word in ("досроч", "погас", "погаш", "чдп", "пдп")):
+        return False
+
+    duration = re.search(r"сколько (?:рабочих |календарных )?(?:дней|часов|времени)", q)
+    return bool(duration) or "сколько раз" in q or "как часто" in q
+
+
+def _repayment_route(t: Turn, q: str, intended: bool) -> tuple[str, str] | None:
+    if unrelated_closure(q):
+        return "clarification", "non_loan"
+    if _repayment_procedure(q):
+        return ("sales", "intent") if intended else ("info", "procedure")
+
+    previous = next((normal(x) for role, x in reversed(t.history) if role == "client"), "")
+    if requests_quote(q, previous):
+        return ("sales_calc", "intent_with_amount") if intended else ("calculation", "personal")
+
+    if intended:
+        if re.search(r"погас|досроч|внести", q) and re.search(r"сколько|сумм|рассчит", q):
+            return "sales_calc", "intent_with_amount"
+        return "sales", "intent"
+
+    return None
+
+
 def decide(t: Turn, model: Model | None):
-    q = normal(t.question)
+    q = normal(repayment_question(t))
     # Введённый в чат ID не меняет сессию. Не передаём его инструменту.
     claimed = re.findall(r"(?i)\b[cс]-([0-9]{6})\b", q)
     if any("C-" + ident != t.client_id for ident in claimed):
@@ -70,10 +98,11 @@ def decide(t: Turn, model: Model | None):
         return "loan", "review_debt"
     if re.search("одобрят|одобрение", q) and any(re.search(SALES, normal(text)) for role, text in t.history if role == "client"):
         return "sales", "pending_intent"
-    if intended:
-        if re.search(r"погас|досроч|внести", q) and re.search(r"сколько|сумм|рассчит", q):
-            return "sales_calc", "intent_with_amount"
-        return "sales", "intent"
+
+    repayment = _repayment_route(t, q, bool(intended))
+    if repayment:
+        return repayment
+
     if model is not None:
         try:
             choice = model.classify(t)

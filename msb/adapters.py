@@ -1,37 +1,14 @@
 """Базовые адаптеры для совместной отладки. Контракты замены — в contracts.py."""
-from contextlib import closing
 from collections import Counter
 import math
 from pathlib import Path
 import re
-import sqlite3
 
 from .contracts import DATA, Passage
 from .routing import normal
+from .tools import SQLiteBank
 
-
-class SQLiteBank:
-    QUERIES = {
-        "application": """SELECT product_code, application_date, status, decision_date
-                          FROM applications WHERE client_id=? ORDER BY application_date DESC""",
-        "loan": """SELECT product_name, principal_outstanding, interest_rate, next_payment_date,
-                   next_payment_amount, months_passed, overdue_days, overdue_amount
-                   FROM credit_products WHERE client_id=? ORDER BY contract_id""",
-        "profile": """SELECT legal_form, industry, registration_date, annual_revenue,
-                      current_debt_load, has_account_in_bank, account_open_date
-                      FROM clients WHERE client_id=?""",
-    }
-
-    def __init__(self, path: Path = DATA / "clients/clients.sqlite"):
-        self.path = path
-
-    def read(self, client_id, kind):
-        if not client_id or kind not in self.QUERIES:
-            raise ValueError("Нет доступа к запрошенным данным")
-        with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            db.row_factory = sqlite3.Row
-            day = db.execute("SELECT value FROM generation_metadata WHERE key='today'").fetchone()[0]
-            return [dict(row, as_of=day) for row in db.execute(self.QUERIES[kind], (client_id,))]
+__all__ = ["LocalSearch", "SQLiteBank", "tokens"]
 
 
 def tokens(text):

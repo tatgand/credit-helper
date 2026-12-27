@@ -1,7 +1,7 @@
 """Правила с высоким приоритетом, затем семантический выбор или локальная эвристика."""
 import re
 from .contracts import ROUTES, Turn, Model
-from .tools.parsing import repayment_question, requests_quote
+from .tools.parsing import awaiting_amount, repayment_question, requests_quote
 from .tools.validation import unrelated_closure
 
 
@@ -40,12 +40,51 @@ def markers(text):
     return [label for label, expr in ALERTS.items() if re.search(expr, normal(text))]
 
 
-def _repayment_procedure(q: str) -> bool:
-    if not any(word in q for word in ("досроч", "погас", "погаш", "чдп", "пдп")):
+def _repayment_topic(q: str) -> bool:
+    return any(word in q for word in ("досроч", "погас", "погаш", "чдп", "пдп"))
+
+
+def _sales_intent(q: str) -> bool:
+    if not re.search(SALES, q):
         return False
 
-    duration = re.search(r"сколько (?:рабочих |календарных )?(?:дней|часов|времени)", q)
-    return bool(duration) or "сколько раз" in q or "как часто" in q
+    if re.search(r"\bне (?:хочу|надо|готов|нуж|оформ|прошу|собираюсь)|передумал", q):
+        return False
+    if re.search(r"хочу (?:узнать|уточнить|понять)|повторно подать|что у вас есть", q):
+        return False
+
+    timing = ("через сколько", "когда можно")
+    if not any(phrase in q for phrase in timing):
+        return True
+
+    for sentence in re.split(r"[.!?;]", q):
+        intent = re.search(SALES, sentence)
+        if not intent or not _repayment_topic(sentence):
+            continue
+
+        if not any(phrase in sentence[: intent.end()] for phrase in timing):
+            return True
+
+    return False
+
+
+def _repayment_procedure(q: str) -> bool:
+    if not _repayment_topic(q):
+        return False
+
+    if "как часто" in q:
+        return True
+
+    modifiers = {"рабочих", "календарных", "досрочных", "частичных", "полных"}
+    units = {"раз", "дней", "часов", "времени", "погашений", "платежей", "взносов"}
+    words = iter(re.findall(r"\w+", q))
+    for word in words:
+        if word == "сколько":
+            unit = next((token for token in words if token not in modifiers), "")
+            if unit in units:
+                return True
+
+    return False
 
 
 def _repayment_route(t: Turn, q: str, intended: bool) -> tuple[str, str] | None:
@@ -55,7 +94,7 @@ def _repayment_route(t: Turn, q: str, intended: bool) -> tuple[str, str] | None:
         return ("sales", "intent") if intended else ("info", "procedure")
 
     previous = next((normal(x) for role, x in reversed(t.history) if role == "client"), "")
-    if requests_quote(q, previous):
+    if requests_quote(q, "" if awaiting_amount(t) else previous):
         return ("sales_calc", "intent_with_amount") if intended else ("calculation", "personal")
 
     if intended:
@@ -86,8 +125,7 @@ def decide(t: Turn, model: Model | None):
     for route, expr in TOPICS.items():
         if re.search(expr, q):
             return route, "topic"
-    intended = re.search(SALES, q) and not re.search(
-        r"\bне (?:хочу|надо|готов|нуж|оформ)|\bне (?:прошу|собираюсь)|передумал|хочу (?:узнать|уточнить|понять)|через сколько|когда можно|повторно подать|что у вас есть", q)
+    intended = _sales_intent(q)
     if re.search(r"по (?:моей )?заявке|статус заявки", q) and re.search(r"как проверить|если|какие.*статус", q):
         return "info", "procedure"
     if re.search(r"сколько минимально|минимальн.*сумм|можно ли досрочно", q):
@@ -99,7 +137,7 @@ def decide(t: Turn, model: Model | None):
     if re.search("одобрят|одобрение", q) and any(re.search(SALES, normal(text)) for role, text in t.history if role == "client"):
         return "sales", "pending_intent"
 
-    repayment = _repayment_route(t, q, bool(intended))
+    repayment = _repayment_route(t, q, intended)
     if repayment:
         return repayment
 

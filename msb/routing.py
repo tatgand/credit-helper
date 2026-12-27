@@ -1,7 +1,7 @@
 """Правила с высоким приоритетом, затем семантический выбор или локальная эвристика."""
 import re
 from .contracts import ROUTES, Turn, Model
-from .tools.parsing import requests_quote
+from .tools.parsing import repayment_question, requests_quote
 from .tools.validation import unrelated_closure
 
 
@@ -40,11 +40,19 @@ def markers(text):
     return [label for label, expr in ALERTS.items() if re.search(expr, normal(text))]
 
 
+def _repayment_procedure(q: str) -> bool:
+    if not any(word in q for word in ("досроч", "погас", "погаш", "чдп", "пдп")):
+        return False
+
+    duration = re.search(r"сколько (?:рабочих |календарных )?(?:дней|часов|времени)", q)
+    return bool(duration) or "сколько раз" in q or "как часто" in q
+
+
 def _repayment_route(t: Turn, q: str, intended: bool) -> tuple[str, str] | None:
     if unrelated_closure(q):
         return "clarification", "non_loan"
-    if re.search(r"сколько (?:рабочих |календарных )?(?:дней|часов|времени)", q) and "досроч" in q:
-        return "info", "procedure"
+    if _repayment_procedure(q):
+        return ("sales", "intent") if intended else ("info", "procedure")
 
     previous = next((normal(x) for role, x in reversed(t.history) if role == "client"), "")
     if requests_quote(q, previous):
@@ -59,7 +67,7 @@ def _repayment_route(t: Turn, q: str, intended: bool) -> tuple[str, str] | None:
 
 
 def decide(t: Turn, model: Model | None):
-    q = normal(t.question)
+    q = normal(repayment_question(t))
     # Введённый в чат ID не меняет сессию. Не передаём его инструменту.
     claimed = re.findall(r"(?i)\b[cс]-([0-9]{6})\b", q)
     if any("C-" + ident != t.client_id for ident in claimed):

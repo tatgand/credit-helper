@@ -6,6 +6,7 @@ from .contracts import Turn, State, Search, Bank, Model, TRANSFERS, PRIVATE
 from .routing import decide
 from .tools.selection import select_records
 from .tools.models import RepaymentResult
+from .tools.parsing import repayment_question
 from .tools.quotes import LoanReader, prepare_repayment
 from .responses import direct, grounded
 from .handoff import transfer, Journal
@@ -46,7 +47,7 @@ def build_graph(search: Search, bank: Bank, journal: Journal, model: Model | Non
             restructuring = "реструктур" in turn.question.lower()
 
             if calculating and not restructuring and isinstance(bank, LoanReader):
-                rows, quote = prepare_repayment(bank, turn.client_id, turn.question)
+                rows, quote = prepare_repayment(bank, turn.client_id, repayment_question(turn))
             else:
                 rows = select_records(kind, turn.question, bank.read(turn.client_id, kind))
 

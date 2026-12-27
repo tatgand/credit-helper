@@ -12,6 +12,7 @@ from .policies import (
     six_month_anniversary,
 )
 
+AMOUNT_PROMPT = "Укажите сумму частичного погашения в рублях."
 ESTIMATED_DAYS = 30
 YEAR_DAYS = Decimal(365)
 
@@ -98,7 +99,7 @@ def _partial_issue(
     request: RepaymentRequest, policy: ProductPolicy, outstanding: Decimal
 ) -> str:
     if request.amount is None:
-        return "Укажите сумму частичного погашения в рублях."
+        return AMOUNT_PROMPT
     if request.amount >= outstanding:
         return "Взнос не меньше остатка долга. Рассчитать полное погашение?"
 
@@ -194,7 +195,8 @@ def calculate_repayment(loan: Loan, request: RepaymentRequest) -> RepaymentResul
         else ""
     )
 
-    if not issue and request.exact:
+    needs_bank_quote = request.exact and not issue
+    if needs_bank_quote:
         issue = (
             "Для точной суммы нужны период начисления и все платежи по договору. "
             "Запросите расчёт на дату исполнения в интернет-банке."
@@ -206,6 +208,7 @@ def calculate_repayment(loan: Loan, request: RepaymentRequest) -> RepaymentResul
             partial=request.partial,
             references=(policy.reference(request.partial), "5.3"),
             clarification=issue,
+            needs_bank_quote=needs_bank_quote,
         )
 
     return _estimate(loan, request, when, policy)

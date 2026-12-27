@@ -1,4 +1,5 @@
 import re
+from itertools import pairwise
 
 from ..routing import normal
 
@@ -18,24 +19,36 @@ PRODUCTS = {
     "BUSINESS_PEREZAGRUZKA": "Бизнес-Перезагрузка",
 }
 
+CREDIT_ALIASES = {
+    "инвест": "BUSINESS_RAZVITIE",
+    "инвестиционн": "BUSINESS_RAZVITIE",
+    "экспресс": "BUSINESS_START",
+    "оборотн": "BUSINESS_OBOROT",
+}
+CREDIT_ENDINGS = ("ый", "ого", "ому", "ым", "ом", "ые", "ых", "ыми")
+
+
+def _credit_modifier(word: str) -> str:
+    for ending in CREDIT_ENDINGS:
+        if word.endswith(ending):
+            return word.removesuffix(ending)
+    return word
+
 
 def mentioned_products(question: str) -> set[str]:
-    text = re.sub(r"[\s‑–—]+", "-", normal(question))
+    words = re.findall(r"\w+", normal(question))
+    text = "-".join(words)
     codes = {code for code, name in PRODUCTS.items() if name.lower() in text}
 
-    aliases = {
-        "BUSINESS_LIMIT": ("овердрафт",),
-        "BUSINESS_RAZVITIE": (
-            "инвест-кредит",
-            "инвестиционный-кредит",
-            "инвестиционного-кредита",
-        ),
-        "BUSINESS_START": ("экспресс-кредит",),
-        "BUSINESS_OBOROT": ("оборотный-кредит", "оборотного-кредита"),
-    }
+    if "овердрафт" in text:
+        codes.add("BUSINESS_LIMIT")
 
-    for code, names in aliases.items():
-        if any(name in text for name in names):
+    for modifier, noun in pairwise(words):
+        if not noun.startswith("кредит"):
+            continue
+
+        code = CREDIT_ALIASES.get(_credit_modifier(modifier))
+        if code:
             codes.add(code)
 
     return codes

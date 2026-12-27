@@ -66,7 +66,10 @@ def _payment_summary(row: dict) -> str:
 
 def _repayment_answer(s: State, quote: RepaymentResult) -> dict:
     if quote.clarification:
-        return dict(result(s, quote.clarification, "clarification"), route="clarification")
+        reply = result(s, quote.clarification, "clarification")
+        if quote.needs_bank_quote and s["route"] == "sales_calc":
+            return reply
+        return dict(reply, route="clarification")
 
     amount = money(quote.principal)
     purpose = "Взнос в основной долг" if quote.partial else "Основной долг"

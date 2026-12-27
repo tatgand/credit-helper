@@ -51,7 +51,13 @@ class QuoteGuardTests(unittest.TestCase):
         self.bank.read.assert_not_called()
 
     def test_different_loan_cannot_replace_requested_product(self) -> None:
-        for name in ("инвест-кредита", "экспресс-кредита", "Бизнес-Развитие"):
+        for name in (
+            "инвест-кредита",
+            "экспресс-кредита",
+            "Бизнес-Развитие",
+            "по инвестиционному кредиту",
+            "инвестиционным кредитом",
+        ):
             with self.subTest(name=name):
                 state = self.ask(
                     f"Сколько нужно для полного досрочного погашения {name}?"
@@ -123,6 +129,23 @@ class QuoteGuardTests(unittest.TestCase):
         ):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "руб"):
                 parse_repayment("ЧДП " + value, BASE.as_of)
+
+    def test_last_payment_is_separate_from_currency(self) -> None:
+        text = (
+            "Рассчитай частичное досрочное погашение на 18.05.2026, "
+            "взнос 200 тысяч, последний платёж был 30.04.2026"
+        )
+
+        state = self.ask(text)
+
+        self.assertEqual(state["outcome"], "calculation")
+        quote = state["repayment"]
+        self.assertEqual(quote.execution_date.isoformat(), "2026-05-18")
+        self.assertEqual(quote.principal, Decimal(200000))
+        self.assertEqual(quote.days, 19)
+
+        with self.assertRaisesRegex(ValueError, "руб"):
+            parse_repayment(text.replace("тысяч", "тысяч BYN"), BASE.as_of)
 
     def test_valid_rubles_and_dates(self) -> None:
         for value in (

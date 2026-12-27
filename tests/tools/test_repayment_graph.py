@@ -156,6 +156,60 @@ class RepaymentGraphTests(unittest.TestCase):
         self.assertNotIn("ticket", state)
         self.assertEqual(state["outcome"], "clarification")
 
+    def test_intent_survives_wait_and_exact_amount_questions(self) -> None:
+        for question in ("Сколько дней ждать?", "Назовите точную сумму."):
+            with self.subTest(question=question):
+                state = self.ask("Хочу досрочно погасить Бизнес-Старт. " + question)
+
+                self.assertEqual(state["trace"].count("handoff"), 1)
+                self.assertEqual(state["ticket"]["destination"], "manager")
+                self.assertNotIn("₽", state["answer"])
+
+    def test_exact_quote_still_requires_a_single_contract(self) -> None:
+        state = self.ask("Хочу досрочно погасить кредит. Назовите точную сумму.")
+
+        self.assertEqual(state["outcome"], "clarification")
+        self.assertNotIn("ticket", state)
+        self.assertNotIn("₽", state["answer"])
+
+    def test_frequency_uses_documents_only(self) -> None:
+        for channel in ("mobile", "chat_site", "contact_center"):
+            with self.subTest(channel=channel):
+                text = "Сколько раз можно досрочно погасить кредит?"
+                turn = Turn(text, channel, "C-100001")
+
+                state = self.graph.invoke({"turn": turn})
+
+                self.assertEqual(state["route"], "info")
+                self.assertIn("retrieve", state["trace"])
+                self.assertNotIn("read:loan", state["trace"])
+                self.assertNotIn("ticket", state)
+
+    def test_amount_reply_keeps_product_and_intent(self) -> None:
+        first = (
+            "Хочу оформить частичное досрочное погашение Бизнес-Старт. Сколько нужно?"
+        )
+        reply = self.ask(first)
+        self.assertEqual(reply["outcome"], "clarification")
+        self.assertNotIn("ticket", reply)
+
+        history = (("client", first), ("assistant", reply["answer"]))
+        state = self.ask("50 000 рублей", history)
+
+        self.assertEqual(state["repayment"].principal, Decimal(50000))
+        self.assertEqual(state["ticket"]["destination"], "manager")
+        self.assertEqual(state["trace"].count("handoff"), 1)
+        self.assertEqual(state["ticket"]["history"][-1]["text"], "50 000 рублей")
+
+    def test_amount_does_not_revive_unrelated_intent(self) -> None:
+        first = "Хочу оформить частичное досрочное погашение Бизнес-Старт."
+        history = (("client", first), ("assistant", "Какой у вас доход?"))
+
+        state = self.ask("50 000 рублей", history)
+
+        self.assertNotIn("read:loan", state["trace"])
+        self.assertNotIn("ticket", state)
+
     def test_general_notice_question_does_not_read_account(self) -> None:
         state = self.ask(
             "За сколько рабочих дней уведомить банк о досрочном погашении?"

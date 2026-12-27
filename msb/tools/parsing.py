@@ -2,8 +2,10 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+from ..contracts import Turn
 from .models import RepaymentRequest
-from .validation import check_currency, check_date_remainder
+from .repayment import AMOUNT_PROMPT
+from .validation import RUBLES, check_currency, check_date_remainder
 
 DATE_TOKEN = re.compile(r"\b(?:\d{4}-\d\d-\d\d|\d{1,2}\.\d{1,2}\.\d{4})\b")
 RELATIVE = re.compile(r"\b(?:послезавтра|завтра|сегодня|через \d+ (?:день|дня|дней))\b")
@@ -16,6 +18,25 @@ MONEY = re.compile(
 PARTIAL = re.compile(r"частич|чдп\b|сократ\w* срок|уменьш\w* (?:платеж|срок)")
 DEPOSIT = re.compile(r"внес[ту]|вношу|взнос")
 FULL = re.compile(r"полност|полн\w* (?:досроч|погаш)|закр(?:ыть|ою|ой)|пдп\b|весь долг")
+
+
+def repayment_question(turn: Turn) -> str:
+    if len(turn.history) < 2:
+        return turn.question
+
+    (sender, previous), (role, prompt) = turn.history[-2:]
+    if sender != "client" or role != "assistant" or not prompt.endswith(AMOUNT_PROMPT):
+        return turn.question
+
+    if not PARTIAL.search(previous.lower()):
+        return turn.question
+
+    text = " ".join(turn.question.lower().split()).rstrip(".!")
+    amount = MONEY.match(text)
+    if not amount or text[amount.end() :].strip(". ") not in RUBLES | {""}:
+        return turn.question
+
+    return f"{previous} {turn.question}"
 
 
 def requests_quote(question: str, previous: str = "") -> bool:
@@ -59,6 +80,7 @@ def _parse_day(token: str, as_of: date) -> date:
 
 def _dates(text: str, as_of: date) -> tuple[date, date | None, str]:
     last = None
+    last_label = None
     execution = None
 
     for match in re.finditer(f"{DATE_TOKEN.pattern}|{RELATIVE.pattern}", text):
@@ -68,14 +90,21 @@ def _dates(text: str, as_of: date) -> tuple[date, date | None, str]:
             raise ValueError("Уточните дату в формате ДД.ММ.ГГГГ.") from exc
 
         prefix = text[: match.start()]
-        if re.search(r"последн\w* платеж(?:а)?(?: был)?(?: от)?\s*[:—-]?\s*$", prefix):
+        label = re.search(
+            r"последн\w* платеж(?:а)?(?: был)?(?: от)?\s*[:—-]?\s*$", prefix
+        )
+        if label:
             if last:
                 raise ValueError("Укажите одну дату последнего платежа.")
             last = day
+            last_label = label
         elif execution is not None:
             raise ValueError("Укажите одну дату досрочного погашения.")
         else:
             execution = day
+
+    if last_label:
+        text = text[: last_label.start()] + " " + text[last_label.end() :]
 
     rest = RELATIVE.sub(" ", DATE_TOKEN.sub(" ", text))
     if re.search(

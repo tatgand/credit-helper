@@ -98,6 +98,7 @@ class RepaymentResult:
     assumptions: tuple[str, ...] = ()
     restrictions: tuple[str, ...] = ()
     clarification: str = ""
+    needs_bank_quote: bool = False
 
     @property
     def notice_days(self) -> int:

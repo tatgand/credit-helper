@@ -20,22 +20,35 @@ DEPOSIT = re.compile(r"внес[ту]|вношу|взнос")
 FULL = re.compile(r"полност|полн\w* (?:досроч|погаш)|закр(?:ыть|ою|ой)|пдп\b|весь долг")
 
 
-def repayment_question(turn: Turn) -> str:
+def awaiting_amount(turn: Turn) -> bool:
     if len(turn.history) < 2:
-        return turn.question
+        return False
 
     (sender, previous), (role, prompt) = turn.history[-2:]
-    if sender != "client" or role != "assistant" or not prompt.endswith(AMOUNT_PROMPT):
-        return turn.question
+    return (
+        sender == "client"
+        and role == "assistant"
+        and prompt.endswith(AMOUNT_PROMPT)
+        and bool(PARTIAL.search(previous.lower()))
+    )
 
-    if not PARTIAL.search(previous.lower()):
+
+def repayment_question(turn: Turn) -> str:
+    if not awaiting_amount(turn):
         return turn.question
 
     text = " ".join(turn.question.lower().split()).rstrip(".!")
-    amount = MONEY.match(text)
-    if not amount or text[amount.end() :].strip(". ") not in RUBLES | {""}:
+    amount = MONEY.search(text)
+    if not amount:
         return turn.question
 
+    prefix = text[: amount.start()].strip(" :—")
+    if prefix not in {"", "внесу", "вношу", "взнос", "сумма", "сумма взноса"}:
+        return turn.question
+    if text[amount.end() :].strip(". ") not in RUBLES | {""}:
+        return turn.question
+
+    previous = turn.history[-2][1]
     return f"{previous} {turn.question}"
 
 

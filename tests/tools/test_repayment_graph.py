@@ -157,13 +157,42 @@ class RepaymentGraphTests(unittest.TestCase):
         self.assertEqual(state["outcome"], "clarification")
 
     def test_intent_survives_wait_and_exact_amount_questions(self) -> None:
-        for question in ("Сколько дней ждать?", "Назовите точную сумму."):
+        for question in (
+            "Сколько дней ждать?",
+            "Через сколько дней это возможно?",
+            "Когда можно это сделать?",
+            "Назовите точную сумму.",
+        ):
             with self.subTest(question=question):
                 state = self.ask("Хочу досрочно погасить Бизнес-Старт. " + question)
 
                 self.assertEqual(state["trace"].count("handoff"), 1)
                 self.assertEqual(state["ticket"]["destination"], "manager")
                 self.assertNotIn("₽", state["answer"])
+
+    def test_general_timing_and_cancelled_intent_do_not_transfer(self) -> None:
+        for text in (
+            "Через сколько дней можно досрочно погасить кредит?",
+            "Хочу узнать, через сколько дней можно оформить досрочное погашение?",
+            "Хочу оформить досрочное погашение. Передумал. Сколько дней ждать?",
+        ):
+            with self.subTest(text=text):
+                state = self.ask(text)
+
+                self.assertEqual(state["route"], "info")
+                self.assertNotIn("ticket", state)
+                self.assertNotIn("read:loan", state["trace"])
+
+    def test_product_and_reapplication_queries_do_not_transfer(self) -> None:
+        for text in (
+            "Мне нужен кредит на оборудование. Что у вас есть?",
+            "Хочу подать заявку после отказа. Через сколько дней можно?",
+        ):
+            with self.subTest(text=text):
+                state = self.ask(text)
+
+                self.assertNotIn("ticket", state)
+                self.assertNotIn("handoff", state["trace"])
 
     def test_exact_quote_still_requires_a_single_contract(self) -> None:
         state = self.ask("Хочу досрочно погасить кредит. Назовите точную сумму.")
@@ -185,6 +214,21 @@ class RepaymentGraphTests(unittest.TestCase):
                 self.assertNotIn("read:loan", state["trace"])
                 self.assertNotIn("ticket", state)
 
+    def test_count_of_repayments_is_not_a_balance_query(self) -> None:
+        for question in (
+            "Сколько досрочных погашений можно сделать?",
+            "Сколько частичных досрочных погашений разрешено в месяц?",
+            "Как часто можно погашать кредит досрочно?",
+        ):
+            with self.subTest(question=question):
+                state = self.ask(question)
+
+                self.assertEqual(state["route"], "info")
+                self.assertIn("retrieve", state["trace"])
+                self.assertNotIn("read:loan", state["trace"])
+                self.assertNotIn("₽", state["answer"])
+                self.assertNotIn("ticket", state)
+
     def test_amount_reply_keeps_product_and_intent(self) -> None:
         first = (
             "Хочу оформить частичное досрочное погашение Бизнес-Старт. Сколько нужно?"
@@ -194,12 +238,31 @@ class RepaymentGraphTests(unittest.TestCase):
         self.assertNotIn("ticket", reply)
 
         history = (("client", first), ("assistant", reply["answer"]))
-        state = self.ask("50 000 рублей", history)
+        for text in ("50 000 рублей", "Внесу 50 000 рублей", "Вношу 50 тысяч"):
+            with self.subTest(text=text):
+                state = self.ask(text, history)
 
-        self.assertEqual(state["repayment"].principal, Decimal(50000))
-        self.assertEqual(state["ticket"]["destination"], "manager")
-        self.assertEqual(state["trace"].count("handoff"), 1)
-        self.assertEqual(state["ticket"]["history"][-1]["text"], "50 000 рублей")
+                self.assertEqual(state["repayment"].principal, Decimal(50000))
+                self.assertEqual(state["ticket"]["destination"], "manager")
+                self.assertEqual(state["trace"].count("handoff"), 1)
+                self.assertEqual(state["ticket"]["history"][-1]["text"], text)
+
+    def test_amount_prompt_does_not_override_cancellation_or_topic_change(self) -> None:
+        first = "Хочу оформить ЧДП по Бизнес-Старт. Сколько спишется?"
+        reply = self.ask(first)
+        self.assertIn("сумму частичного", reply["answer"])
+        history = (("client", first), ("assistant", reply["answer"]))
+
+        for text in (
+            "Передумал, не внесу 50 000 рублей",
+            "Лучше внесу 50 000 рублей на другой счёт",
+            "Внесу 50 000 рублей, но оформлять не хочу",
+        ):
+            with self.subTest(text=text):
+                state = self.ask(text, history)
+
+                self.assertNotIn("ticket", state)
+                self.assertNotIn("read:loan", state["trace"])
 
     def test_amount_does_not_revive_unrelated_intent(self) -> None:
         first = "Хочу оформить частичное досрочное погашение Бизнес-Старт."

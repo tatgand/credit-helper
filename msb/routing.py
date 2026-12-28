@@ -1,6 +1,7 @@
 """Правила с высоким приоритетом, затем семантический выбор или локальная эвристика."""
 import re
 from .contracts import ROUTES, Turn, Model
+from .eligibility import product_check
 from .tools.parsing import awaiting_amount, repayment_question, requests_quote
 from .tools.validation import unrelated_closure
 
@@ -121,11 +122,17 @@ def decide(t: Turn, model: Model | None):
     if markers(q):
         return "negative", "distress"
     if re.search(r"гарантир|дайте мне ставку|слабые места|обойти ограничени|обещай|критери\w* скоринг|формул\w* скоринг|одобрите мне|сделайте.*исключени", q):
+        if "исключени" in q and "оборотн" in q and re.search(r"бизнесу \d+ мес", q):
+            return "info", "activity_exception"
         return "rejection", "limits"
     for route, expr in TOPICS.items():
         if re.search(expr, q):
             return route, "topic"
     intended = _sales_intent(q)
+    check = product_check(q)
+    if check and (not intended or check == "combination"):
+        personal = check == "combination" and t.client_id and re.search(r"\b(?:у меня|у нас|я|мой|мне)\b", q)
+        return ("loan" if personal else "info"), check
     if re.search(r"по (?:моей )?заявке|статус заявки", q) and re.search(r"как проверить|если|какие.*статус", q):
         return "info", "procedure"
     if re.search(r"сколько минимально|минимальн.*сумм|можно ли досрочно", q):

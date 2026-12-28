@@ -3,7 +3,8 @@ import sqlite3
 from typing import TypedDict
 from langgraph.graph import START, END, StateGraph
 from .contracts import Turn, State, Search, Bank, Model, TRANSFERS, PRIVATE
-from .routing import decide
+from .routing import decide, normal
+from .eligibility import SEARCH_TOPICS, product_answer
 from .tools.selection import select_records
 from .tools.models import RepaymentResult
 from .tools.parsing import repayment_question
@@ -57,9 +58,15 @@ def build_graph(search: Search, bank: Bank, journal: Journal, model: Model | Non
 
     def retrieve(s):
         t = s["turn"]
-        query = " ".join([text for role, text in t.history if role == "client"][-2:] + [t.question])
+        query = SEARCH_TOPICS.get(s["reason"]) or " ".join(
+            [text for role, text in t.history if role == "client"][-2:] + [t.question])
         try:
             docs = search.search(query) if not s.get("error") else []
+            if not isinstance(docs, list) or not all(
+                isinstance(doc, dict) and isinstance(doc.get("ref"), str)
+                and isinstance(doc.get("text"), str) for doc in docs
+            ):
+                raise ValueError("Некорректный результат поиска")
             return {"docs": docs, "trace": s["trace"] + ["retrieve"]}
         except Exception:
             return {"docs": [], "error": "search", "trace": s["trace"] + ["search_failed"]}
@@ -74,6 +81,22 @@ def build_graph(search: Search, bank: Bank, journal: Journal, model: Model | Non
         except (ValueError, KeyError, TypeError, ArithmeticError, IndexError):
             return {"answer": "Сейчас не могу подтвердить данные. Попробуйте позже.",
                     "outcome": "info", "error": "invalid_facts", "trace": s["trace"] + ["invalid_facts"]}
+
+    def after_retrieval(s):
+        if not s.get("error") and s["reason"] in SEARCH_TOPICS:
+            return "check_product"
+        return "answer"
+
+    def check_product(s):
+        text, action = product_answer(s["reason"], normal(s["turn"].question),
+                                      s["docs"], s.get("facts", []))
+        # Успешную передачу может зафиксировать только узел handoff после записи в очередь.
+        outcome = "info" if action in TRANSFERS else action
+        return {"answer": text, "outcome": outcome, "route": action,
+                "trace": s["trace"] + ["check_product"]}
+
+    def after_answer(s):
+        return "handoff" if s["route"] in TRANSFERS else "finish"
 
     def finish(s):
         t = s["turn"]
@@ -92,14 +115,15 @@ def build_graph(search: Search, bank: Bank, journal: Journal, model: Model | Non
     graph.add_node("retrieve", retrieve)
     graph.add_node("direct", direct)
     graph.add_node("answer", answer)
+    graph.add_node("check_product", check_product)
     graph.add_node("handoff", handoff)
     graph.add_node("finish", finish)
     graph.add_edge(START, "classify")
     graph.add_conditional_edges("classify", branch, ["lookup", "retrieve", "direct", "handoff"])
     graph.add_edge("lookup", "retrieve")
-    graph.add_edge("retrieve", "answer")
-    graph.add_conditional_edges("answer", lambda s: "handoff" if s["route"] in TRANSFERS else "finish",
-                                ["handoff", "finish"])
+    graph.add_conditional_edges("retrieve", after_retrieval, ["check_product", "answer"])
+    for node in ("check_product", "answer"):
+        graph.add_conditional_edges(node, after_answer, ["handoff", "finish"])
     graph.add_edge("direct", "finish")
     graph.add_edge("handoff", "finish")
     graph.add_edge("finish", END)

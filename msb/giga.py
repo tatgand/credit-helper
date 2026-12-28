@@ -18,7 +18,7 @@ class GigaModel:
             if not key:
                 raise RuntimeError("Укажите GIGACHAT_CREDENTIALS в локальном .env")
             from langchain_gigachat import GigaChat
-            client = GigaChat(credentials=key, model=os.getenv("GIGACHAT_MODEL", "GigaChat"),
+            client = GigaChat(credentials=key, model=os.getenv("GIGACHAT_MODEL", "GigaChat-2"),
                               scope=os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
                               verify_ssl_certs=True, ca_bundle_file=os.getenv("GIGACHAT_CA_BUNDLE_FILE") or None,
                               temperature=0, timeout=30, max_retries=1)

@@ -43,6 +43,52 @@ def day(value):
     return date.fromisoformat(value).strftime("%d.%m.%Y")
 
 
+def _request_deadline(q, docs):
+    """Не допускаем подмены возобновления срока новым отсчётом."""
+    if not (re.search(r"дозапрос|(?:еще|дополнительн\w*|запросили) документ", q)
+            and re.search(r"срок|сколько дней|когда|как долго", q)):
+        return None
+    source = "\n".join(d["text"] for d in docs if d["ref"] in {
+        "02_application_process.md#6", "02_application_process.md#6.2",
+        "02_application_process.md#6.3",
+    })
+    deadline = re.search(r"Стандартный срок предоставления — ([^\n.]+)", source)
+    resume = re.search(r"приостанавливается;\s*отсчёт возобновляется ([^\n.]+)", source)
+    limit = re.search(r"В рамках одной заявки допускается ([^\n.]+)", source)
+    if not (deadline and resume and limit and "конкретного перечня" in source):
+        return None
+    return (f"Предоставьте документы из уведомления. Стандартный срок — {deadline[1]}. "
+            f"На время дозапроса срок рассмотрения заявки приостанавливается. "
+            f"Отсчёт продолжается {resume[1]}. По одной заявке допускается {limit[1]}.")
+
+
+def _document_list(q, docs):
+    """Базовый перечень для одной формы бизнеса без потери условий и сумм."""
+    if not re.search(r"какие документы|пакет документ|список документ|что (?:готовить|подготовить|приносить)", q):
+        return None
+    if re.search(r"упрощ|повторн|реструктур|рефинанс|досроч|отказ|залог|поручител|зарплат|дозапрос", q):
+        return None
+    forms = {r"\bип\b|индивидуальн\w* предпринимател": ("3.2", "ИП"),
+             r"\b(?:ооо|ао)\b|юридическ\w* лиц": ("3.1", "юридического лица"),
+             r"самозанят": ("3.3", "самозанятого по «Бизнес-Старт»")}
+    matches = [value for pattern, value in forms.items() if re.search(pattern, q)]
+    if len(matches) != 1:
+        return None
+    section, label = matches[0]
+    ref = "02_application_process.md#" + section
+    source = next((doc["text"] for doc in docs if doc["ref"] == ref), "")
+    lines = []
+    for line in source.splitlines():
+        if line.startswith("**") and line.endswith("**"):
+            lines.append("\n" + line.strip("*"))
+        elif line.startswith("- "):
+            lines.append("• " + re.sub(r",?\s*— см\. документ № .+?\)", ")", line[2:]))
+    if not any(line.startswith("• ") for line in lines):
+        return None
+    return (f"Для заявки на кредит подготовьте базовый пакет для {label}.\n" +
+            "\n".join(lines) + "\nПроверьте, какие дополнительные условия относятся к вашей заявке.")
+
+
 def _payment_summary(row: dict) -> str:
     product = row["product_name"]
     principal = money(row["principal_outstanding"])
@@ -161,6 +207,10 @@ def grounded(s, model):
         )
     if not docs and not rows:
         return result(s, "В доступных документах нет подтверждения. Уточните условия у менеджера.")
+    if route == "info":
+        guidance = _request_deadline(q, docs) or _document_list(q, docs)
+        if guidance:
+            return result(s, guidance)
     if model is not None:
         try:
             text = model.respond(t, route, docs, model_facts(route, t.question, rows))
@@ -171,11 +221,6 @@ def grounded(s, model):
         return result(s, text)
     # Автономный режим объясняет только те правила, которые удалось извлечь однозначно.
     refs = {p["ref"].split("#")[-1]: p["text"].replace("*", "") for p in docs if p["ref"].startswith("01_")}
-    if "счет" in q and "старт" in q:
-        common = re.search(r"не менее (\d+) месяцев", refs.get("3.5", ""))
-        special = re.search(r"счёта в Банке — не менее (\d+) месяцев", refs.get("2.4.3", ""))
-        if common and special:
-            return result(s, f"Общий минимальный срок обслуживания счёта — {common[1]} мес. Для «Бизнес-Старт» действует исключение — от {special[1]} мес. Банк отдельно проверит остальные требования.")
     if all(f"2.{i}.1" in refs for i in range(1, 6)):
         return result(s, "\n".join(refs[f"2.{i}.1"].split(" / ")[1].split(". ", 1)[-1] + " — " +
                                    refs[f"2.{i}.1"].split("\n", 1)[1].split("\n")[0] for i in range(1, 6)))
